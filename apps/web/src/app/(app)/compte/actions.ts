@@ -70,11 +70,36 @@ export async function demarrerAbonnement(form: FormData): Promise<void> {
   if (!site) throw new Error("Site introuvable");
 
   const service = supabaseService();
+  // Un site déjà abonné ne peut pas ouvrir un second paiement (onglet ancien, double clic
+  // après la fenêtre d'idempotence…) : sinon double facturation.
+  const { data: actifs } = await service
+    .from("abonnements")
+    .select("stripe_subscription_id")
+    .eq("tenant_id", ctx.tenantId)
+    .eq("site_id", site.id)
+    .in("statut", ["active", "trialing", "past_due"]);
+  if (actifs && actifs.length > 0) redirect("/compte?abonnement=deja");
+
   const { data: client } = await service
     .from("clients_stripe")
     .select("stripe_customer_id")
     .eq("tenant_id", ctx.tenantId)
     .maybeSingle();
+  // Un abonnement en cours de création chez Stripe (pas encore notifié) : on vérifie aussi
+  // directement chez Stripe avant d'ouvrir une nouvelle session.
+  if (client?.stripe_customer_id) {
+    const enCours = await stripe().subscriptions.list({
+      customer: client.stripe_customer_id,
+      status: "all",
+      limit: 100,
+    });
+    const doublon = enCours.data.some(
+      (a) =>
+        a.metadata?.site_id === site.id &&
+        ["active", "trialing", "past_due", "incomplete"].includes(a.status),
+    );
+    if (doublon) redirect("/compte?abonnement=deja");
+  }
 
   const base = exiger("URL_APP");
   const session = await stripe().checkout.sessions.create(

@@ -72,6 +72,9 @@ export default async function Compte({
           Paiement confirmé. L&apos;abonnement apparaît ici dès que Stripe nous l&apos;a notifié.
         </p>
       )}
+      {abonnement === "deja" && (
+        <p role="status" className="rounded bg-slate-100 p-3">Ce site est déjà abonné : aucun nouveau paiement n&apos;a été lancé.</p>
+      )}
       {abonnement === "annule" && (
         <p role="status" className="rounded bg-slate-100 p-3">Paiement annulé : aucun abonnement créé.</p>
       )}

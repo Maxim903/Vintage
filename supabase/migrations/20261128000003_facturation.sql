@@ -91,14 +91,15 @@ begin
 end;
 $$;
 
--- 4. Quota de sites : nombre de sites autorisés = abonnements actifs (un abonnement par site),
---    sans descendre sous le quota de base.
+-- 4. Quota de sites : un site par abonnement actif, plus UN site « en attente » (pas encore
+--    abonné), pour pouvoir lancer l'abonnement du site suivant. Jamais sous le quota de base.
+--    Les sites non abonnés ne sont jamais crawlés (filtre côté job).
 create or replace function public.sites_autorises(t uuid)
 returns integer language sql stable security definer set search_path = public as $$
   select greatest(
     coalesce((select sites_max from public.quotas where tenant_id = t), 0),
     (select count(*)::integer from public.abonnements
-     where tenant_id = t and statut in ('active', 'trialing', 'past_due'))
+     where tenant_id = t and statut in ('active', 'trialing', 'past_due')) + 1
   )
   where public.est_membre(t) or auth.uid() is null;
 $$;
@@ -111,6 +112,8 @@ begin
   if auth.uid() is not null and not public.est_membre(new.tenant_id) then
     return new;
   end if;
+  -- Verrou sur le tenant : deux ajouts simultanés sont sérialisés (pas de dépassement).
+  perform 1 from public.tenants where id = new.tenant_id for update;
   if (select count(*) from public.sites where tenant_id = new.tenant_id)
      >= coalesce(public.sites_autorises(new.tenant_id), 0) then
     raise exception 'quota de sites atteint' using errcode = 'check_violation';
