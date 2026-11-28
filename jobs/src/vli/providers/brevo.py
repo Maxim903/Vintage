@@ -35,7 +35,8 @@ class BrevoEmailProvider:
             "htmlContent": message.html,
             "textContent": message.texte,
             "tags": list(message.tags),
-            "headers": {"X-Vli-Idempotence": message.cle_idempotence},
+            # Clé de déduplication prise en charge par l'API Brevo.
+            "headers": {"idempotencyKey": message.cle_idempotence},
         }
         req = urllib.request.Request(  # noqa: S310 (URL fixe en https)
             URL_BREVO,

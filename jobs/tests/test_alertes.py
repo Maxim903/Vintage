@@ -230,8 +230,11 @@ def test_retard_de_detection_signale(tmp_path, monkeypatch, capsys):
     )
     assert len(bilan.retards) == 1
     assert '"evenement": "retard_detection_48h"' in capsys.readouterr().out
+    # Traité pour la première fois en retard : l'événement est quand même émis.
+    bilan = alertes_du_jour(wh, [], FakeEmailProvider(), "https://app", maintenant=plus_tard)
+    assert len(bilan.retards) == 1
+    assert '"evenement": "retard_detection_48h"' in capsys.readouterr().out
     # Une fois traité, le changement n'est plus en retard.
-    alertes_du_jour(wh, [], FakeEmailProvider(), "https://app", maintenant=plus_tard)
     assert (
         alertes_du_jour(
             wh, [], FakeEmailProvider(), "https://app", dry_run=True, maintenant=plus_tard
@@ -275,3 +278,32 @@ def test_dry_run_sans_alerte_ni_email(tmp_path, monkeypatch, dry_run):
         maintenant=MAINTENANT,
     )
     assert "client.client_alerte" not in wh.tables and email.envoyes == {}
+
+
+class BrevoQuiTombe(FakeEmailProvider):
+    """Accepte le premier destinataire puis tombe en panne une fois."""
+
+    def __init__(self):
+        super().__init__()
+        self.pannes = 1
+        self.appels = 0
+
+    def send(self, message):
+        self.appels += 1
+        if len(self.envoyes) == 1 and self.pannes:
+            self.pannes -= 1
+            raise RuntimeError("délai dépassé")
+        return super().send(message)
+
+
+def test_echec_partiel_aucun_destinataire_ne_recoit_deux_fois(tmp_path, monkeypatch):
+    wh = _tranche_verticale(tmp_path, monkeypatch)
+    email = BrevoQuiTombe()
+    dest = [Destinataires(A, ("a@a.fr", "b@a.fr"))]
+    with pytest.raises(RuntimeError):
+        alertes_du_jour(wh, dest, email, "https://app", maintenant=MAINTENANT)
+    alertes_du_jour(wh, dest, email, "https://app", maintenant=MAINTENANT)
+    assert sorted(m.destinataire for m in email.envoyes.values()) == ["a@a.fr", "b@a.fr"]
+    assert email.appels == 3  # a, b (échec), puis b seulement à la reprise
+    assert all(a["email_envoye_le"] for a in TenantScope(wh, A).select("client.client_alerte"))
+    assert not any("@" in r["cle"] for r in wh.select("ops.email_envoye"))

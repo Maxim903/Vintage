@@ -1,7 +1,7 @@
 """E-mail récapitulatif des nouvelles alertes (F3), via l'interface ``EmailProvider``.
 
-Idempotence : la clé d'envoi dépend du tenant et de l'ensemble des alertes ; une clé déjà
-présente dans ``ops.email_envoye`` n'est jamais renvoyée. Le contenu est factuel : il
+Idempotence : la clé d'envoi dépend du tenant, de l'ensemble des alertes et du destinataire ;
+une clé déjà présente dans ``ops.email_envoye`` n'est jamais renvoyée. Le contenu est factuel : il
 signale un changement de texte sans en interpréter la portée, et porte la mention
 « Cet outil ne fournit aucun conseil juridique. »
 """
@@ -79,40 +79,43 @@ def envoyer_recapitulatif(
     if not a_notifier or not destinataires:
         return 0
     cle = cle_envoi(tenant_id, a_notifier)
-    if wh.select("ops.email_envoye", {"cle": cle}):
-        return 0
     sujet, corps, texte = composer(a_notifier, changements, url_app)
     if dry_run:
         return 0
     envoyes = 0
-    message_id = None
     for dest in destinataires:
+        # Suivi par destinataire : une reprise après un échec partiel ne renvoie jamais un
+        # e-mail déjà accepté. La même clé est transmise au fournisseur (déduplication de son
+        # côté si la réponse s'est perdue). Aucune adresse n'est stockée : seulement un hash.
+        cle_dest = hashlib.sha256(f"{cle}|{dest}".encode()).hexdigest()[:40]
+        if wh.select("ops.email_envoye", {"cle": cle_dest}):
+            continue
         message_id = email.send(
             EmailMessage(
                 destinataire=dest,
                 sujet=sujet,
                 html=corps,
                 texte=texte,
-                cle_idempotence=f"{cle}:{dest}",
+                cle_idempotence=cle_dest,
                 tags=("alerte-impact",),
             )
         )
+        wh.insert_rows(
+            "ops.email_envoye",
+            [
+                {
+                    "cle": cle_dest,
+                    "tenant_id": tenant_id,
+                    "fournisseur": email.name,
+                    "message_id": message_id,
+                    "nb_alertes": len(a_notifier),
+                    "nb_destinataires": 1,
+                    "envoye_le": utcnow().isoformat(),
+                }
+            ],
+        )
         envoyes += 1
     maintenant = utcnow().isoformat()
-    wh.insert_rows(
-        "ops.email_envoye",
-        [
-            {
-                "cle": cle,
-                "tenant_id": tenant_id,
-                "fournisseur": email.name,
-                "message_id": message_id,
-                "nb_alertes": len(a_notifier),
-                "nb_destinataires": envoyes,
-                "envoye_le": maintenant,
-            }
-        ],
-    )
     scope.upsert(
         "client.client_alerte",
         [{**a, "email_envoye_le": maintenant} for a in a_notifier],

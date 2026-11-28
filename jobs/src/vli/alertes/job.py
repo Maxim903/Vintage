@@ -73,6 +73,9 @@ def alertes_du_jour(
     for c in par_id.values():
         c.setdefault("num", nums.get(c["article_id"]))
 
+    # Le retard se mesure AVANT de marquer les changements comme traités : un changement
+    # traité pour la première fois après 48 h doit quand même déclencher l'alerte d'exploitation.
+    bilan.retards = retards(wh, now)
     if not dry_run:
         for t in tenants:
             bilan.alertes.append(generer_alertes(wh, t.tenant_id, changements, maintenant=now))
@@ -100,7 +103,6 @@ def alertes_du_jour(
                 wh, email, t.tenant_id, t.emails, par_id, url_app, dry_run=dry_run
             )
 
-    bilan.retards = retards(wh, now)
     for cid in bilan.retards:
         journaliser("retard_detection_48h", "ERROR", changement_id=cid)
     journaliser(

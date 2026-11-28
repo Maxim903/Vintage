@@ -28,6 +28,22 @@ variable "supabase_url" {
   type = string
 }
 
+variable "url_app" {
+  type = string
+  validation {
+    condition     = startswith(var.url_app, "https://")
+    error_message = "url_app doit être une URL https absolue (liens des e-mails)."
+  }
+}
+
+variable "email_expediteur" {
+  type = string
+  validation {
+    condition     = can(regex("^[^@\\s]+@[^@\\s]+\\.[a-z]{2,}$", var.email_expediteur))
+    error_message = "email_expediteur doit être une adresse vérifiée chez Brevo."
+  }
+}
+
 variable "llm" {
   type    = map(string)
   default = {}
@@ -41,6 +57,8 @@ module "plateforme" {
   email_alertes_ops = var.email_alertes_ops
   supabase_url      = var.supabase_url
   llm               = var.llm
+  url_app           = var.url_app
+  email_expediteur  = var.email_expediteur
   jobs_actifs       = ["corpus", "alertes", "sync"]
   schemas_dir       = "${path.root}/../../../../warehouse/schemas"
 }
