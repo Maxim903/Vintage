@@ -55,6 +55,12 @@
       "name": "vue_le",
       "type": "TIMESTAMP",
       "mode": "REQUIRED"
+    },
+    {
+      "name": "valeurs",
+      "type": "STRING",
+      "mode": "REPEATED",
+      "description": "Valeurs chiffrées mentionnées par la page (normalisées)"
     }
   ]
 }

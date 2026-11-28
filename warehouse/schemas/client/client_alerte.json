@@ -77,6 +77,12 @@
       "name": "email_envoye_le",
       "type": "TIMESTAMP",
       "mode": "NULLABLE"
+    },
+    {
+      "name": "valeurs_perimees",
+      "type": "STRING",
+      "mode": "REPEATED",
+      "description": "F5 : valeurs retirées du texte que la page mentionne encore"
     }
   ]
 }

@@ -98,6 +98,11 @@ export default async function Alertes({
                       <BadgeAVerifier />
                     </span>
                   )}
+                  {!!a.valeurs_perimees?.length && (
+                    <p className="text-xs text-red-800">
+                      Mentionne encore : {a.valeurs_perimees.join(", ")}
+                    </p>
+                  )}
                 </td>
                 <td className="py-2 pr-4">
                   {a.changement?.num ?? a.article_id}{" "}

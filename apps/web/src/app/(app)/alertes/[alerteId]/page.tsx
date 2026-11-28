@@ -59,6 +59,13 @@ export default async function DetailAlerte({ params }: { params: Promise<{ alert
 
       <MentionJuridique />
 
+      {!!alerte.valeurs_perimees?.length && (
+        <p className="rounded border border-red-200 bg-red-50 p-3 text-sm text-red-900">
+          Votre page mentionne encore {alerte.valeurs_perimees.map((v) => `« ${v} »`).join(", ")},
+          valeur(s) qui ne figure(nt) plus dans la nouvelle rédaction de l&apos;article.
+        </p>
+      )}
+
       {c?.diff_resume && <p className="text-slate-700">{c.diff_resume}</p>}
 
       <section aria-label="Comparaison des versions" className="grid gap-4 md:grid-cols-2">

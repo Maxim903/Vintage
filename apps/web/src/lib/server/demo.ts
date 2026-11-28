@@ -39,6 +39,7 @@ export const ALERTES_DEMO: AlerteVue[] = [
   score_rattachement: score as number,
   date_effet: "2027-01-01",
   cree_le: new Date().toISOString(),
+  valeurs_perimees: i === 0 ? ["2 mois"] : [],
   changement: CHANGEMENT,
 }));
 

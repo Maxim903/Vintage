@@ -26,6 +26,7 @@ export interface AlerteBrute {
   score_rattachement: number | null;
   date_effet: string | null;
   cree_le: string;
+  valeurs_perimees?: string[] | null;
 }
 
 export interface Changement {

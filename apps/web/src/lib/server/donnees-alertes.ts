@@ -24,6 +24,7 @@ const COLONNES = [
   "score_rattachement",
   "date_effet",
   "cree_le",
+  "valeurs_perimees",
 ] as const;
 
 /** Alertes du tenant courant : données BigQuery (filtrées par tenant) + statuts Supabase (RLS). */

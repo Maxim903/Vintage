@@ -15,6 +15,7 @@ import hashlib
 import urllib.parse
 from dataclasses import dataclass, field
 
+from vli.corpus.valeurs import valeurs_chiffrees
 from vli.costs import PaidCallGuard
 from vli.crawl.extraction import extraire
 from vli.crawl.http import Recuperateur, RecuperateurHttp
@@ -154,6 +155,7 @@ def crawler_site(
                             "page_url": url,
                             "titre": page.titre,
                             "contenu_sha256": sha,
+                            "valeurs": valeurs_chiffrees(page.texte),
                             "etag": rep.etag,
                             "last_modified": rep.last_modified,
                             "statut_http": rep.statut,
