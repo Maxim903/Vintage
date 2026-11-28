@@ -238,6 +238,41 @@ def sync_search_console(args: argparse.Namespace) -> int:
     return 0
 
 
+def qualite_precision(args: argparse.Namespace) -> int:
+    from vli.qualite import SEUIL_PRECISION, enregistrer, precision_alertes
+    from vli.sites import DepotSitesSupabase
+
+    wh = _entrepot_partage()
+    tenants = list(DepotSitesSupabase.depuis_env().destinataires())
+    mesures = precision_alertes(wh, tenants)
+    if not args.dry_run:
+        enregistrer(wh, mesures)
+    for m in mesures:
+        journaliser(
+            "qualite",
+            metrique=m.metrique,
+            perimetre=m.perimetre,
+            valeur=m.valeur,
+            effectif=m.effectif,
+            objectif=SEUIL_PRECISION,
+        )
+    return 0
+
+
+def qualite_evaluer(args: argparse.Namespace) -> int:
+    from vli.qualite import evaluer, lire_jeu
+    from vli.rattachement.citations import extraire_citations
+
+    jeu = Path(args.jeu)
+    mesures = evaluer(
+        lire_jeu(jeu), lambda c: {x.num for x in extraire_citations(c.texte)}, jeu.stem
+    )
+    for m in mesures:
+        valeur = "—" if m.valeur is None else f"{m.valeur:.1%}"
+        print(f"{m.metrique} ({m.perimetre}) : {valeur} sur {m.effectif}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     # --dry-run est accepté avant ou après la commande : `vli --dry-run corpus quotidien`
     # comme `vli corpus quotidien --dry-run`.
@@ -275,6 +310,11 @@ def main(argv: list[str] | None = None) -> int:
     sync.add_parser("search-console", parents=[commun]).set_defaults(fn=sync_search_console)
     rgpd = sous.add_parser("rgpd").add_subparsers(dest="action", required=True)
     rgpd.add_parser("purger", parents=[commun]).set_defaults(fn=rgpd_purger)
+    qualite = sous.add_parser("qualite").add_subparsers(dest="action", required=True)
+    qualite.add_parser("precision", parents=[commun]).set_defaults(fn=qualite_precision)
+    p = qualite.add_parser("evaluer", parents=[commun])
+    p.add_argument("--jeu", required=True, help="CSV annoté (voir docs/qualite)")
+    p.set_defaults(fn=qualite_evaluer)
     args = parser.parse_args(argv)
     args.dry_run = getattr(args, "dry_run", False)
     return int(args.fn(args))

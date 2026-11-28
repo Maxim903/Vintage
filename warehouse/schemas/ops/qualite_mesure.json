@@ -1,0 +1,41 @@
+{
+  "description": "Mesures de qualité (précision des alertes, évaluation du rattachement sur jeu annoté).",
+  "partition": "mesure_le",
+  "clustering": [
+    "metrique"
+  ],
+  "fields": [
+    {
+      "name": "mesure_le",
+      "type": "TIMESTAMP",
+      "mode": "REQUIRED"
+    },
+    {
+      "name": "metrique",
+      "type": "STRING",
+      "mode": "REQUIRED",
+      "description": "precision_alertes | precision_rattachement | rappel_rattachement"
+    },
+    {
+      "name": "perimetre",
+      "type": "STRING",
+      "mode": "REQUIRED",
+      "description": "global, methode=…, a_verifier=…, jeu=…"
+    },
+    {
+      "name": "valeur",
+      "type": "FLOAT64",
+      "mode": "NULLABLE"
+    },
+    {
+      "name": "effectif",
+      "type": "INT64",
+      "mode": "REQUIRED"
+    },
+    {
+      "name": "version_prompt",
+      "type": "STRING",
+      "mode": "NULLABLE"
+    }
+  ]
+}
