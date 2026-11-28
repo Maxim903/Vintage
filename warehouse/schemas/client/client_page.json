@@ -1,0 +1,60 @@
+{
+  "description": "Inventaire des pages du client. Toujours filtré par tenant_id.",
+  "partition": "vue_le",
+  "clustering": [
+    "tenant_id",
+    "site_id"
+  ],
+  "fields": [
+    {
+      "name": "tenant_id",
+      "type": "STRING",
+      "mode": "REQUIRED"
+    },
+    {
+      "name": "site_id",
+      "type": "STRING",
+      "mode": "REQUIRED"
+    },
+    {
+      "name": "page_url",
+      "type": "STRING",
+      "mode": "REQUIRED"
+    },
+    {
+      "name": "titre",
+      "type": "STRING",
+      "mode": "NULLABLE"
+    },
+    {
+      "name": "contenu_sha256",
+      "type": "STRING",
+      "mode": "NULLABLE"
+    },
+    {
+      "name": "etag",
+      "type": "STRING",
+      "mode": "NULLABLE"
+    },
+    {
+      "name": "last_modified",
+      "type": "STRING",
+      "mode": "NULLABLE"
+    },
+    {
+      "name": "statut_http",
+      "type": "INT64",
+      "mode": "NULLABLE"
+    },
+    {
+      "name": "chemin_gcs",
+      "type": "STRING",
+      "mode": "NULLABLE"
+    },
+    {
+      "name": "vue_le",
+      "type": "TIMESTAMP",
+      "mode": "REQUIRED"
+    }
+  ]
+}

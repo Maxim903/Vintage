@@ -1,0 +1,71 @@
+{
+  "description": "Changements détectés entre versions d'un article.",
+  "partition": "detecte_le",
+  "clustering": [
+    "article_id"
+  ],
+  "fields": [
+    {
+      "name": "changement_id",
+      "type": "STRING",
+      "mode": "REQUIRED",
+      "description": "Clé déterministe : hash(article_id, version_avant_id, version_apres_id)"
+    },
+    {
+      "name": "article_id",
+      "type": "STRING",
+      "mode": "REQUIRED"
+    },
+    {
+      "name": "num",
+      "type": "STRING",
+      "mode": "NULLABLE"
+    },
+    {
+      "name": "version_avant_id",
+      "type": "STRING",
+      "mode": "NULLABLE"
+    },
+    {
+      "name": "version_apres_id",
+      "type": "STRING",
+      "mode": "NULLABLE"
+    },
+    {
+      "name": "type",
+      "type": "STRING",
+      "mode": "REQUIRED",
+      "description": "MODIFICATION | ABROGATION | CREATION"
+    },
+    {
+      "name": "date_publication",
+      "type": "DATE",
+      "mode": "NULLABLE"
+    },
+    {
+      "name": "date_effet",
+      "type": "DATE",
+      "mode": "NULLABLE"
+    },
+    {
+      "name": "diff_resume",
+      "type": "STRING",
+      "mode": "NULLABLE"
+    },
+    {
+      "name": "diff_unifie",
+      "type": "STRING",
+      "mode": "NULLABLE"
+    },
+    {
+      "name": "increment",
+      "type": "STRING",
+      "mode": "REQUIRED"
+    },
+    {
+      "name": "detecte_le",
+      "type": "TIMESTAMP",
+      "mode": "REQUIRED"
+    }
+  ]
+}

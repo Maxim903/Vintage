@@ -1,0 +1,40 @@
+{
+  "description": "Registre des modèles et prompts.",
+  "fields": [
+    {
+      "name": "prompt_id",
+      "type": "STRING",
+      "mode": "REQUIRED"
+    },
+    {
+      "name": "version_prompt",
+      "type": "STRING",
+      "mode": "REQUIRED"
+    },
+    {
+      "name": "modele",
+      "type": "STRING",
+      "mode": "REQUIRED"
+    },
+    {
+      "name": "systeme",
+      "type": "STRING",
+      "mode": "NULLABLE"
+    },
+    {
+      "name": "gabarit",
+      "type": "STRING",
+      "mode": "NULLABLE"
+    },
+    {
+      "name": "schema_json",
+      "type": "STRING",
+      "mode": "NULLABLE"
+    },
+    {
+      "name": "cree_le",
+      "type": "TIMESTAMP",
+      "mode": "REQUIRED"
+    }
+  ]
+}

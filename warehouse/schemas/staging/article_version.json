@@ -1,0 +1,80 @@
+{
+  "description": "Dernier état connu de chaque version d'article (dédoublonné). Reconstructible depuis raw.",
+  "clustering": [
+    "article_id"
+  ],
+  "fields": [
+    {
+      "name": "version_id",
+      "type": "STRING",
+      "mode": "REQUIRED"
+    },
+    {
+      "name": "article_id",
+      "type": "STRING",
+      "mode": "REQUIRED"
+    },
+    {
+      "name": "texte_id",
+      "type": "STRING",
+      "mode": "REQUIRED"
+    },
+    {
+      "name": "num",
+      "type": "STRING",
+      "mode": "NULLABLE"
+    },
+    {
+      "name": "etat",
+      "type": "STRING",
+      "mode": "REQUIRED",
+      "description": "VIGUEUR | MODIFIE | ABROGE | ..."
+    },
+    {
+      "name": "date_debut",
+      "type": "DATE",
+      "mode": "NULLABLE"
+    },
+    {
+      "name": "date_fin",
+      "type": "DATE",
+      "mode": "NULLABLE"
+    },
+    {
+      "name": "texte",
+      "type": "STRING",
+      "mode": "NULLABLE",
+      "description": "Texte brut sans balises"
+    },
+    {
+      "name": "texte_sha256",
+      "type": "STRING",
+      "mode": "NULLABLE"
+    },
+    {
+      "name": "livre",
+      "type": "STRING",
+      "mode": "NULLABLE"
+    },
+    {
+      "name": "titre",
+      "type": "STRING",
+      "mode": "NULLABLE"
+    },
+    {
+      "name": "chapitre",
+      "type": "STRING",
+      "mode": "NULLABLE"
+    },
+    {
+      "name": "increment",
+      "type": "STRING",
+      "mode": "REQUIRED"
+    },
+    {
+      "name": "maj_le",
+      "type": "TIMESTAMP",
+      "mode": "REQUIRED"
+    }
+  ]
+}

@@ -1,0 +1,45 @@
+{
+  "description": "Articles (identifiant stable).",
+  "fields": [
+    {
+      "name": "article_id",
+      "type": "STRING",
+      "mode": "REQUIRED"
+    },
+    {
+      "name": "texte_id",
+      "type": "STRING",
+      "mode": "REQUIRED"
+    },
+    {
+      "name": "num",
+      "type": "STRING",
+      "mode": "NULLABLE"
+    },
+    {
+      "name": "livre",
+      "type": "STRING",
+      "mode": "NULLABLE"
+    },
+    {
+      "name": "titre",
+      "type": "STRING",
+      "mode": "NULLABLE"
+    },
+    {
+      "name": "chapitre",
+      "type": "STRING",
+      "mode": "NULLABLE"
+    },
+    {
+      "name": "version_courante_id",
+      "type": "STRING",
+      "mode": "NULLABLE"
+    },
+    {
+      "name": "maj_le",
+      "type": "TIMESTAMP",
+      "mode": "REQUIRED"
+    }
+  ]
+}

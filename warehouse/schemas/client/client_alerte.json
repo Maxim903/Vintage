@@ -1,0 +1,82 @@
+{
+  "description": "Alertes d'impact. Le statut modifié par l'utilisateur vit dans Supabase et est recopié ici.",
+  "partition": "cree_le",
+  "clustering": [
+    "tenant_id",
+    "site_id"
+  ],
+  "fields": [
+    {
+      "name": "alerte_id",
+      "type": "STRING",
+      "mode": "REQUIRED",
+      "description": "Clé déterministe : hash(tenant_id, changement_id, page_url)"
+    },
+    {
+      "name": "tenant_id",
+      "type": "STRING",
+      "mode": "REQUIRED"
+    },
+    {
+      "name": "site_id",
+      "type": "STRING",
+      "mode": "REQUIRED"
+    },
+    {
+      "name": "changement_id",
+      "type": "STRING",
+      "mode": "REQUIRED"
+    },
+    {
+      "name": "article_id",
+      "type": "STRING",
+      "mode": "REQUIRED"
+    },
+    {
+      "name": "page_url",
+      "type": "STRING",
+      "mode": "REQUIRED"
+    },
+    {
+      "name": "clics_90j",
+      "type": "INT64",
+      "mode": "NULLABLE"
+    },
+    {
+      "name": "priorite",
+      "type": "INT64",
+      "mode": "NULLABLE"
+    },
+    {
+      "name": "statut",
+      "type": "STRING",
+      "mode": "REQUIRED",
+      "description": "A_TRAITER | TRAITEE | NON_PERTINENTE"
+    },
+    {
+      "name": "a_verifier",
+      "type": "BOOL",
+      "mode": "REQUIRED"
+    },
+    {
+      "name": "score_rattachement",
+      "type": "FLOAT64",
+      "mode": "NULLABLE"
+    },
+    {
+      "name": "date_effet",
+      "type": "DATE",
+      "mode": "NULLABLE"
+    },
+    {
+      "name": "cree_le",
+      "type": "TIMESTAMP",
+      "mode": "REQUIRED"
+    },
+    {
+      "name": "email_envoye_le",
+      "type": "TIMESTAMP",
+      "mode": "NULLABLE"
+    }
+  ]
+}

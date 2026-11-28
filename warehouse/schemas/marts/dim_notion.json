@@ -1,0 +1,25 @@
+{
+  "description": "Notions juridiques extraites.",
+  "fields": [
+    {
+      "name": "notion_id",
+      "type": "STRING",
+      "mode": "REQUIRED"
+    },
+    {
+      "name": "libelle",
+      "type": "STRING",
+      "mode": "REQUIRED"
+    },
+    {
+      "name": "situation_de_vie",
+      "type": "STRING",
+      "mode": "NULLABLE"
+    },
+    {
+      "name": "cree_le",
+      "type": "TIMESTAMP",
+      "mode": "REQUIRED"
+    }
+  ]
+}
