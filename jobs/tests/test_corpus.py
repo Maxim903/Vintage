@@ -381,3 +381,30 @@ def test_cli_dry_run_avant_ou_apres_la_commande(monkeypatch):
     ):
         cli.main(argv)
     assert vus == [True, True, False]
+
+
+def test_corrections_en_place():
+    from vli.corpus.changements import corrections_en_place
+
+    versions = [(A1V1, "VIGUEUR", "2008-06-27", "2999-01-01")]
+
+    def v(texte):
+        x = lire_article(
+            article_xml(A1V1, "L1221-19", "VIGUEUR", "2008-06-27", "2999-01-01", texte, versions)
+        )
+        assert x is not None
+        return x
+
+    etat = {A1V1: v("<p>Le 1 er alinéa s'applique conformément à l' article L. 1221-1 .</p>")}
+    # Cas observé sur la base LEGI : correction typographique, ignorée.
+    assert (
+        corrections_en_place(
+            etat, [v("<p>Le 1er alinéa s'applique conformément à l'article L. 1221-1.</p>")]
+        )
+        == []
+    )
+    # Mots modifiés sans nouvelle version : signalé pour revue.
+    (c,) = corrections_en_place(
+        etat, [v("<p>Le 2e alinéa s'applique conformément à l'article L. 1221-1.</p>")]
+    )
+    assert c.num == "L1221-19" and "2e alinéa" in c.diff_unifie
