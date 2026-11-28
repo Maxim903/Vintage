@@ -1,3 +1,10 @@
 project_id        = "vli-prod"
 image_jobs        = "europe-west9-docker.pkg.dev/vli-prod/vli/jobs:latest"
 email_alertes_ops = "ops@example.com"
+supabase_url      = "https://<projet-prod>.supabase.co"
+llm = {
+  VLI_LLM_MODELE         = "<modele-gemini-disponible-en-europe-west9>"
+  VLI_LLM_REGION         = "europe-west9"
+  VLI_LLM_PRIX_ENTREE_1M = "<prix en euros par million de jetons>"
+  VLI_LLM_PRIX_SORTIE_1M = "<prix en euros par million de jetons>"
+}

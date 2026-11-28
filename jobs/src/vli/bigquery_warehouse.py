@@ -91,7 +91,8 @@ class BigQueryWarehouse:
         self.client.load_table_from_json(data, tmp, job_config=cfg).result()
         try:
             cols = [f.name for f in schema]
-            on = " AND ".join(f"T.{_col(k)} = S.{_col(k)}" for k in key)
+            # IS NOT DISTINCT FROM : une clé contenant NULL reste une même clé (pas de doublon).
+            on = " AND ".join(f"T.{_col(k)} IS NOT DISTINCT FROM S.{_col(k)}" for k in key)
             if tenant_id is not None:
                 on += " AND T.tenant_id = S.tenant_id"
             sets = ", ".join(f"{_col(c)} = S.{_col(c)}" for c in cols)

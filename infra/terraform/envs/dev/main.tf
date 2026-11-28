@@ -24,12 +24,23 @@ variable "email_alertes_ops" {
   type = string
 }
 
+variable "supabase_url" {
+  type = string
+}
+
+variable "llm" {
+  type    = map(string)
+  default = {}
+}
+
 module "plateforme" {
   source            = "../../modules/plateforme"
   project_id        = var.project_id
   environnement     = "dev"
   image_jobs        = var.image_jobs
   email_alertes_ops = var.email_alertes_ops
+  supabase_url      = var.supabase_url
+  llm               = var.llm
   jobs_actifs       = ["corpus"]
   schemas_dir       = "${path.root}/../../../../warehouse/schemas"
 }
