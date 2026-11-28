@@ -67,7 +67,18 @@ Limites assumées : l'alerte dit qu'un article a changé et quelles pages en par
 | Infra | Terraform ; environnements `dev`, `preprod`, `prod` |
 | CI | GitHub Actions |
 
-Principes : BigQuery est la source de vérité unique ; payloads bruts immuables dans GCS ; chaque sortie d'IA rattachée à un modèle, une version de prompt et une date ; un appel payant n'est jamais payé deux fois ; moindre privilège ; données UE.
+Principes : BigQuery est la source de vérité des données analytiques (corpus, notions, pages, rattachements, trafic, alertes générées) ; payloads bruts immuables dans GCS ; chaque sortie d'IA rattachée à un modèle, une version de prompt et une date ; un appel payant n'est jamais payé deux fois ; moindre privilège ; données UE.
+
+Propriété des données modifiables :
+
+| Donnée | Propriétaire (écriture) | Copie |
+|---|---|---|
+| Comptes, tenants, membres, sites, quotas | Supabase | — |
+| Abonnements (état Stripe) | Supabase, via le webhook Stripe | — |
+| Statut d'une alerte (À traiter, Traitée, Non pertinente) | Supabase (action de l'utilisateur) | recopié dans `client.client_alerte` pour l'analyse, jamais relu par l'application |
+| Corpus, changements, pages, rattachements, trafic, alertes générées | BigQuery (jobs) | — |
+
+L'application lit le statut d'une alerte dans Supabase et les données de l'alerte dans BigQuery ; elle n'écrit jamais dans BigQuery.
 
 Flux d'accès (§14.1) :
 ```
