@@ -41,6 +41,12 @@
       "mode": "NULLABLE"
     },
     {
+      "name": "texte_html",
+      "type": "STRING",
+      "mode": "NULLABLE",
+      "description": "Contenu HTML d'origine (BLOC_TEXTUEL)"
+    },
+    {
       "name": "texte",
       "type": "STRING",
       "mode": "NULLABLE",
@@ -75,6 +81,12 @@
       "name": "maj_le",
       "type": "TIMESTAMP",
       "mode": "REQUIRED"
+    },
+    {
+      "name": "chemin_section",
+      "type": "STRING",
+      "mode": "NULLABLE",
+      "description": "Titres des sections, séparés par ' > '"
     }
   ]
 }

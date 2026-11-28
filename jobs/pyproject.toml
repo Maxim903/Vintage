@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "Jobs d'ingestion et d'enrichissement de Vintage Legal Intelligence"
 requires-python = ">=3.12"
 dependencies = [
+    "defusedxml>=0.7.1",
     "pydantic>=2.8",
 ]
 
@@ -20,6 +21,7 @@ dev = [
     "ruff>=0.6",
     "mypy>=1.11",
     "psycopg[binary]>=3.2",
+    "types-defusedxml>=0.7.0.20260504",
 ]
 
 [project.scripts]
@@ -34,6 +36,7 @@ packages = ["src/vli"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests", "../supabase/tests"]
+pythonpath = ["tests"]
 addopts = "-q"
 
 [tool.ruff]
