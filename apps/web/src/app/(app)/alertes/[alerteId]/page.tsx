@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { BadgeAVerifier, BadgeStatut } from "@/components/BadgeStatut";
 import { MentionJuridique } from "@/components/MentionJuridique";
-import { dateFr, LIBELLES_STATUT, LIBELLES_TYPE, STATUTS } from "@/lib/alertes";
+import { dateFr, LIBELLES_STATUT, LIBELLES_TYPE, nombreFr, STATUTS } from "@/lib/alertes";
 import { chargerAlertes, chargerVersions } from "@/lib/server/donnees-alertes";
 import { tenantCourant } from "@/lib/server/tenant";
 import { changerStatut } from "../actions";
@@ -51,7 +51,7 @@ export default async function DetailAlerte({ params }: { params: Promise<{ alert
         {alerte.a_verifier && (
           <p className="text-sm">
             <BadgeAVerifier /> Le rattachement de cette page à l&apos;article a un score de confiance de{" "}
-            {(alerte.score_rattachement ?? 0).toFixed(2)} (seuil : 0,70). Vérifiez que la page traite bien
+            {nombreFr(alerte.score_rattachement ?? 0)} (seuil : 0,70). Vérifiez que la page traite bien
             cet article.
           </p>
         )}

@@ -90,3 +90,8 @@ export function aplatir<T>(ligne: Record<string, unknown>): T {
   }
   return out as T;
 }
+
+/** Nombre à 2 décimales au format français (0,95). */
+export function nombreFr(n: number): string {
+  return n.toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}

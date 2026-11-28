@@ -5,6 +5,7 @@ import { tenantCourant } from "@/lib/server/tenant";
 const NAV = [
   { href: "/cette-semaine", libelle: "Cette semaine" },
   { href: "/alertes", libelle: "Alertes d'impact" },
+  { href: "/notions", libelle: "Notions" },
   { href: "/compte", libelle: "Compte" },
 ];
 

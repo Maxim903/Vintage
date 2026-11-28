@@ -15,6 +15,16 @@ export const TABLES_MARTS = {
     "diff_resume",
   ],
   dim_article_version: ["version_id", "article_id", "num", "etat", "date_debut", "date_fin", "texte"],
+  dim_notion: ["notion_id", "libelle", "situation_de_vie"],
+  fait_extraction: [
+    "notion_id",
+    "article_version_id",
+    "score_confiance",
+    "modele_llm",
+    "version_prompt",
+    "extrait_le",
+    "statut_validation",
+  ],
 } as const;
 
 export type TableMarts = keyof typeof TABLES_MARTS;
