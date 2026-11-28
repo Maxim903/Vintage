@@ -8,3 +8,5 @@ llm = {
   VLI_LLM_PRIX_ENTREE_1M = "<prix en euros par million de jetons>"
   VLI_LLM_PRIX_SORTIE_1M = "<prix en euros par million de jetons>"
 }
+url_app           = "https://dev.app.example.com"
+email_expediteur  = "alertes@example.com"

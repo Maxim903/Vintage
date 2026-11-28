@@ -1,0 +1,26 @@
+{
+  "description": "Changements d'articles pris en compte par le job d'alertes (mesure du délai de détection).",
+  "partition": "traite_le",
+  "fields": [
+    {
+      "name": "changement_id",
+      "type": "STRING",
+      "mode": "REQUIRED"
+    },
+    {
+      "name": "date_publication",
+      "type": "DATE",
+      "mode": "NULLABLE"
+    },
+    {
+      "name": "nb_alertes",
+      "type": "INT64",
+      "mode": "REQUIRED"
+    },
+    {
+      "name": "traite_le",
+      "type": "TIMESTAMP",
+      "mode": "REQUIRED"
+    }
+  ]
+}

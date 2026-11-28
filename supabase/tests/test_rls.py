@@ -191,3 +191,15 @@ def test_toutes_les_tables_ont_la_rls(db):
         "where n.nspname = 'public' and c.relkind = 'r' and not c.relrowsecurity"
     ).fetchall()
     assert rows == []
+
+
+def test_destinataires_reserves_au_role_service(db, ab):
+    a, _ = ab
+    en_tant_que(db, a.user)
+    with pytest.raises(psycopg.errors.InsufficientPrivilege):
+        with db.transaction():
+            db.execute("select * from public.destinataires_alertes()")
+    db.execute("reset role")
+    db.execute("set local role service_role")
+    rows = db.execute("select tenant_id::text from public.destinataires_alertes()").fetchall()
+    assert sorted(r[0] for r in rows) == sorted([a.id, ab[1].id])

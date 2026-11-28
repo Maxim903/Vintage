@@ -84,3 +84,15 @@ variable "llm_appels_payants" {
   type        = bool
   default     = false
 }
+
+variable "url_app" {
+  description = "URL publique de l'application (liens des e-mails d'alerte)."
+  type        = string
+  default     = ""
+}
+
+variable "email_expediteur" {
+  description = "Adresse d'expédition des e-mails d'alerte (domaine vérifié chez Brevo)."
+  type        = string
+  default     = ""
+}

@@ -49,6 +49,16 @@ class DepotSitesSupabase:
             data: list[dict[str, object]] = json.loads(r.read())
         return data
 
+    def destinataires(self) -> dict[str, list[str]]:
+        """Adresses des membres de chaque tenant actif (fonction réservée au rôle service)."""
+        par_tenant: dict[str, list[str]] = {}
+        for r in self._get("/rest/v1/rpc/destinataires_alertes"):
+            par_tenant.setdefault(str(r["tenant_id"]), []).append(str(r["email"]))
+        return par_tenant
+
+    def statuts_alertes(self) -> list[dict[str, object]]:
+        return self._get("/rest/v1/alertes_statut?select=tenant_id,alerte_id,statut,maj_le")
+
     def sites_actifs(self) -> list[Site]:
         sites = self._get(
             "/rest/v1/sites?actif=eq.true&select=id,tenant_id,url_racine,sitemap_url,"

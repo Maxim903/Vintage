@@ -5,6 +5,10 @@ const PUBLIQUES = ["/connexion", "/auth/callback"];
 
 /** Rafraîchit la session Supabase et protège les écrans de l'application. */
 export async function middleware(request: NextRequest) {
+  // Mode démonstration local (jamais en production) : pas de session requise.
+  if (process.env.NODE_ENV === "development" && process.env.VLI_DEMO === "1") {
+    return NextResponse.next({ request });
+  }
   let response = NextResponse.next({ request });
   const supabase = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
