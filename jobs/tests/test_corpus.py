@@ -53,7 +53,7 @@ def _archive_complete() -> bytes:
                 "2999-01-01",
                 "<p>Livre II.</p>",
                 [(LIVRE2, "VIGUEUR", "2008-05-01", "2999-01-01")],
-                livre="Livre II : Les relations collectives de travail",
+                livre="Livre II : Le contrat de travail",
             ),
             chemin_article(AUTRE_CODE, "LEGITEXT000006070721"): article_xml(
                 AUTRE_CODE,
@@ -225,6 +225,57 @@ def test_lecture_article_et_perimetre():
     assert v.texte.splitlines()[1] == "Elle peut être renouvelée une fois."
 
 
+def _article_dans(partie: str, livre: str):  # type: ignore[no-untyped-def]
+    v = lire_article(
+        article_xml(
+            A4V1,
+            "L1",
+            "VIGUEUR",
+            "2020-01-01",
+            "2999-01-01",
+            "x",
+            [(A4V1, "VIGUEUR", "2020-01-01", "2999-01-01")],
+            partie=partie,
+            livre=livre,
+        )
+    )
+    assert v is not None
+    return v
+
+
+def test_perimetre_premiere_partie_livre_premier():
+    # Chaque partie du Code du travail a son propre « Livre Ier » : seule la première compte.
+    assert dans_perimetre(
+        _article_dans("Première partie : Les relations individuelles", "Livre Ier : X")
+    )
+    assert dans_perimetre(_article_dans("PREMIÈRE PARTIE : X", "LIVRE Ier : X"))
+    assert not dans_perimetre(_article_dans("Cinquième partie : L'emploi", "Livre Ier : X"))
+    assert not dans_perimetre(_article_dans("Première partie : X", "Livre II : X"))
+    assert dans_perimetre(
+        _article_dans("Première partie : X", "Livre II : X"), sections=("Première partie",)
+    )
+
+
+def test_version_mort_nee_ignoree():
+    v1 = _article_dans("Première partie", "Livre Ier")
+    mort = lire_article(
+        article_xml(
+            "LEGIARTI000000000021",
+            "L1",
+            "MODIFIE_MORT_NE",
+            "2021-01-01",
+            "2999-01-01",
+            "y",
+            [
+                (A4V1, "VIGUEUR", "2020-01-01", "2999-01-01"),
+                ("LEGIARTI000000000021", "MODIFIE_MORT_NE", "2021-01-01", "2999-01-01"),
+            ],
+        )
+    )
+    assert mort is not None
+    assert detecter({v1.version_id: v1}, [mort], date(2026, 1, 1)) == []
+
+
 def test_xml_malveillant_refuse():
     bombe = (
         b'<?xml version="1.0"?><!DOCTYPE l [<!ENTITY a "aaaa"><!ENTITY b "&a;&a;&a;">]>'
@@ -277,3 +328,17 @@ def test_listage_index_dila():
     assert initial[0].complet
     suite = lister_depuis_index(index, base, date(2025, 7, 14))
     assert [i.nom for i in suite] == ["LEGI_20251127-213000.tar.gz"]
+
+
+def test_historique_republie_ignore():
+    """Sans état connu, des versions anciennes et closes ne déclenchent rien."""
+    versions = [
+        (A1V1, "MODIFIE", "2008-05-01", "2012-08-08"),
+        (A1V2, "VIGUEUR", "2012-08-08", "2999-01-01"),
+    ]
+    v1 = lire_article(article_xml(A1V1, "L1", "MODIFIE", "2008-05-01", "2012-08-08", "a", versions))
+    v2 = lire_article(article_xml(A1V2, "L1", "VIGUEUR", "2012-08-08", "2999-01-01", "b", versions))
+    assert v1 is not None and v2 is not None
+    chg = detecter({v1.version_id: v1}, [v1, v2], date(2026, 11, 10))
+    assert [c.type for c in chg] == ["MODIFICATION"]  # v2 reste ouverte : vrai changement
+    assert detecter({}, [v1], date(2026, 11, 10)) == []  # v1 close en 2012 : ignorée

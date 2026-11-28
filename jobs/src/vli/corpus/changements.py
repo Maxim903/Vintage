@@ -5,7 +5,8 @@ Règles :
 - nouvelle version d'un article déjà connu -> MODIFICATION (avant = version précédente) ;
 - nouvel article -> CREATION ;
 - version passée à l'état ABROGE / ABROGE_DIFF sans version suivante -> ABROGATION ;
-- la date d'effet peut être future (états *_DIFF) : réformes publiées mais pas encore en vigueur.
+- la date d'effet peut être future (états *_DIFF) : réformes publiées mais pas encore en vigueur ;
+- une version déjà close avant la publication (historique republié) n'est pas un changement.
 L'identifiant d'un changement est déterministe : rejouer un incrément ne crée pas de doublon.
 """
 
@@ -20,7 +21,9 @@ from datetime import date
 
 from vli.corpus.legi_xml import VersionArticle
 
-ETATS_ABROGATION = {"ABROGE", "ABROGE_DIFF", "ANNULE", "PERIME"}
+ETATS_ABROGATION = {"ABROGE", "ABROGE_DIFF", "ANNULE", "PERIME", "TRANSFERE"}
+# Version prévue mais jamais entrée en vigueur : conservée, mais ignorée pour la détection.
+ETATS_IGNORES = {"MODIFIE_MORT_NE"}
 _MOT_RE = re.compile(r"\w+(?:[.,]\d+)*", re.UNICODE)
 _MONTANT_RE = re.compile(r"\d[\d  .,]*\s?(?:€|euros?|%|jours?|mois|ans?|heures?|semaines?)", re.I)
 
@@ -96,7 +99,8 @@ def detecter(
     complet: bool = False,
 ) -> list[Changement]:
     """Compare l'incrément à l'état connu (version_id -> version)."""
-    nouvelles = {v.version_id: v for v in increment}
+    nouvelles = {v.version_id: v for v in increment if v.etat not in ETATS_IGNORES}
+    etat = {k: v for k, v in etat.items() if v.etat not in ETATS_IGNORES}
     if complet:
         return []
     toutes = {**etat, **nouvelles}
@@ -105,6 +109,10 @@ def detecter(
 
     for v in nouvelles.values():
         if v.version_id in etat:
+            continue
+        if v.date_fin is not None and v.date_fin < date_publication:
+            # Version historique déjà close (la DILA republie tout l'historique d'un
+            # article touché) : ce n'est pas un changement nouveau.
             continue
         prec = _precedente(v, toutes.values())
         if prec is None and v.article_id not in articles_connus:
@@ -163,7 +171,7 @@ def detecter(
             "ABROGATION",
             date_publication,
             v.date_fin,
-            "Article abrogé.",
+            "Article transféré." if v.etat == "TRANSFERE" else "Article abrogé.",
             "",
         )
     return sorted(out.values(), key=lambda c: (c.article_id, c.type))

@@ -126,8 +126,32 @@ def lire_article(xml_octets: bytes) -> VersionArticle | None:
     )
 
 
+# Le Code du travail compte huit parties, chacune avec son propre « Livre Ier ».
+# Le périmètre est donc une suite de préfixes de sections, comparés sans tenir compte
+# de la casse (la DILA écrit parfois « LIVRE Ier »). Décision P1 : docs/decisions.md.
+PERIMETRE_MVP: tuple[str, ...] = ("Première partie", "Livre Ier")
+
+
+def _norme(s: str) -> str:
+    return " ".join(s.split()).casefold()
+
+
 def dans_perimetre(
-    v: VersionArticle, texte_id: str = CODE_DU_TRAVAIL, livre: str = "Livre Ier"
+    v: VersionArticle,
+    texte_id: str = CODE_DU_TRAVAIL,
+    sections: tuple[str, ...] = PERIMETRE_MVP,
 ) -> bool:
-    """Périmètre du MVP : Code du travail, Livre Ier (parties législative et réglementaire)."""
-    return v.texte_id == texte_id and any(s.startswith(livre) for s in v.chemin_section)
+    """Vrai si l'article appartient au texte et si son chemin contient, dans l'ordre,
+    une section commençant par chacun des préfixes de ``sections``."""
+    if v.texte_id != texte_id:
+        return False
+    chemin = [_norme(c) for c in v.chemin_section]
+    pos = 0
+    for prefixe in sections:
+        p = _norme(prefixe)
+        while pos < len(chemin) and not chemin[pos].startswith(p):
+            pos += 1
+        if pos == len(chemin):
+            return False
+        pos += 1
+    return True

@@ -23,7 +23,8 @@ def article_xml(
     versions: list[tuple[str, str, str, str]],
     *,
     texte_id: str = CT,
-    livre: str = "Livre Ier : Les relations individuelles de travail",
+    partie: str = "Première partie : Les relations individuelles de travail",
+    livre: str = "Livre Ier : Dispositions préliminaires",
 ) -> bytes:
     liens = "".join(
         f'<VERSION etat="{e}"><LIEN_ART debut="{d}" etat="{e}" fin="{f}" id="{i}" '
@@ -41,11 +42,12 @@ def article_xml(
 </META>
 <CONTEXTE><TEXTE autorite="" cid="{texte_id}" date_publi="1973-01-01" nature="CODE">
 <TITRE_TXT c_titre_court="Code du travail">Code du travail</TITRE_TXT>
-<TM><TITRE_TM id="LEGISCTA1">Partie législative nouvelle</TITRE_TM>
-<TM><TITRE_TM id="LEGISCTA2">{livre}</TITRE_TM>
-<TM><TITRE_TM id="LEGISCTA3">Titre II : Formation et exécution du contrat de travail</TITRE_TM>
-<TM><TITRE_TM id="LEGISCTA4">Chapitre Ier : Formation du contrat de travail</TITRE_TM>
-</TM></TM></TM></TM></TEXTE></CONTEXTE>
+<TM><TITRE_TM id="LEGISCTA1">Partie législative</TITRE_TM>
+<TM><TITRE_TM id="LEGISCTA2">{partie}</TITRE_TM>
+<TM><TITRE_TM id="LEGISCTA3">{livre}</TITRE_TM>
+<TM><TITRE_TM id="LEGISCTA4">Titre II : Droits et libertés dans l'entreprise</TITRE_TM>
+<TM><TITRE_TM id="LEGISCTA5">Chapitre unique.</TITRE_TM>
+</TM></TM></TM></TM></TM></TEXTE></CONTEXTE>
 <VERSIONS>{liens}</VERSIONS>
 <NOTA><CONTENU/></NOTA>
 <BLOC_TEXTUEL><CONTENU>{texte}</CONTENU></BLOC_TEXTUEL>
