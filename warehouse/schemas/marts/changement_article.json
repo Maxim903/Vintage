@@ -66,6 +66,12 @@
       "name": "detecte_le",
       "type": "TIMESTAMP",
       "mode": "REQUIRED"
+    },
+    {
+      "name": "valeurs_retirees",
+      "type": "STRING",
+      "mode": "REPEATED",
+      "description": "Valeurs chiffrées retirées du texte (normalisées, ex. « 2 mois »)"
     }
   ]
 }

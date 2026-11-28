@@ -101,6 +101,9 @@ def generer_alertes(
                 bilan.existantes += 1
                 continue
             score = max(float(lien["score_rattachement"]) for lien in ls)
+            # F5 : valeurs retirées du texte que la page mentionne encore.
+            presentes = set(pages[url].get("valeurs") or [])
+            perimees = [v for v in (c.get("valeurs_retirees") or []) if v in presentes]
             candidates[aid] = {
                 "alerte_id": aid,
                 "site_id": pages[url]["site_id"],
@@ -115,6 +118,7 @@ def generer_alertes(
                 "date_effet": c.get("date_effet"),
                 "cree_le": now.isoformat(),
                 "email_envoye_le": None,
+                "valeurs_perimees": perimees,
             }
 
     # Priorité : trafic d'abord (F4), puis score de rattachement.

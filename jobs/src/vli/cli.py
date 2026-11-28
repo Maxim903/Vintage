@@ -35,6 +35,46 @@ def _stockage() -> StockageBrut:
     return StockageLocal(Path(os.environ.get("VLI_STOCKAGE_LOCAL", "data/brut")))
 
 
+def _stockage_clients() -> StockageBrut:
+    """Pages des clients : bucket séparé, sans verrou de rétention (effaçable pour le RGPD)."""
+    bucket = os.environ.get("VLI_BUCKET_CLIENTS")
+    if bucket:
+        from vli.storage import StockageGcs
+
+        return StockageGcs(bucket)
+    from vli.storage import StockageLocal
+
+    return StockageLocal(Path(os.environ.get("VLI_STOCKAGE_LOCAL", "data/brut")))
+
+
+def rgpd_purger(args: argparse.Namespace) -> int:
+    from vli.bigquery_warehouse import BigQueryWarehouse, supprimer_tenant_bigquery
+    from vli.rgpd import purger
+    from vli.sites import DepotSitesSupabase
+    from vli.trafic.google import revoquer_connexion
+
+    wh = _entrepot_partage()
+    if not isinstance(wh, BigQueryWarehouse):
+        raise SystemExit("La purge exige l'entrepôt BigQuery (VLI_PROJECT)")
+    cle = os.environ["KMS_CLE_JETONS"]
+    bilan = purger(
+        DepotSitesSupabase.depuis_env(),
+        lambda t, tables: supprimer_tenant_bigquery(wh, t, tables),
+        _stockage_clients(),
+        lambda c: revoquer_connexion(c, cle),
+        dry_run=args.dry_run,
+    )
+    journaliser(
+        "rgpd_purge",
+        tenants=len(bilan.tenants),
+        lignes=bilan.lignes_bigquery,
+        objets=bilan.objets_stockage,
+        jetons=bilan.jetons_revoques,
+        dry_run=args.dry_run,
+    )
+    return 0
+
+
 def corpus_quotidien(args: argparse.Namespace) -> int:
     from vli.corpus.job import corpus_quotidien as job
     from vli.corpus.source_dila import DilaLegiSource
@@ -60,6 +100,10 @@ def _llm(args: argparse.Namespace):  # type: ignore[no-untyped-def]
     from vli.providers.vertex import VertexGeminiProvider
 
     if args.sans_llm:
+        return None, None
+    if not os.environ.get("VLI_LLM_MODELE"):
+        # LLM non configuré dans l'environnement : citations explicites seulement.
+        journaliser("llm_non_configure", "WARNING", message="VLI_LLM_MODELE absent")
         return None, None
     provider = VertexGeminiProvider.depuis_env(os.environ["VLI_PROJECT"])
     payant = getattr(args, "autoriser_appels_payants", False) and not args.dry_run
@@ -121,7 +165,13 @@ def crawl_hebdomadaire(args: argparse.Namespace) -> int:
             guard.budget.plafond_tenant_mois_eur = site.budget_llm_eur_mois
         try:
             crawler_site(
-                wh, _stockage(), site, ref, guard=guard, provider=provider, dry_run=args.dry_run
+                wh,
+                _stockage_clients(),
+                site,
+                ref,
+                guard=guard,
+                provider=provider,
+                dry_run=args.dry_run,
             )
         except Exception:  # noqa: BLE001 (un site en échec n'arrête pas les autres ; tracé)
             echecs += 1
@@ -192,6 +242,41 @@ def sync_search_console(args: argparse.Namespace) -> int:
     return 0
 
 
+def qualite_precision(args: argparse.Namespace) -> int:
+    from vli.qualite import SEUIL_PRECISION, enregistrer, precision_alertes
+    from vli.sites import DepotSitesSupabase
+
+    wh = _entrepot_partage()
+    tenants = list(DepotSitesSupabase.depuis_env().destinataires())
+    mesures = precision_alertes(wh, tenants)
+    if not args.dry_run:
+        enregistrer(wh, mesures)
+    for m in mesures:
+        journaliser(
+            "qualite",
+            metrique=m.metrique,
+            perimetre=m.perimetre,
+            valeur=m.valeur,
+            effectif=m.effectif,
+            objectif=SEUIL_PRECISION,
+        )
+    return 0
+
+
+def qualite_evaluer(args: argparse.Namespace) -> int:
+    from vli.qualite import evaluer, lire_jeu
+    from vli.rattachement.citations import extraire_citations
+
+    jeu = Path(args.jeu)
+    mesures = evaluer(
+        lire_jeu(jeu), lambda c: {x.num for x in extraire_citations(c.texte)}, jeu.stem
+    )
+    for m in mesures:
+        valeur = "—" if m.valeur is None else f"{m.valeur:.1%}"
+        print(f"{m.metrique} ({m.perimetre}) : {valeur} sur {m.effectif}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     # --dry-run est accepté avant ou après la commande : `vli --dry-run corpus quotidien`
     # comme `vli corpus quotidien --dry-run`.
@@ -227,6 +312,13 @@ def main(argv: list[str] | None = None) -> int:
     sync = sous.add_parser("sync").add_subparsers(dest="action", required=True)
     sync.add_parser("statuts", parents=[commun]).set_defaults(fn=sync_statuts)
     sync.add_parser("search-console", parents=[commun]).set_defaults(fn=sync_search_console)
+    rgpd = sous.add_parser("rgpd").add_subparsers(dest="action", required=True)
+    rgpd.add_parser("purger", parents=[commun]).set_defaults(fn=rgpd_purger)
+    qualite = sous.add_parser("qualite").add_subparsers(dest="action", required=True)
+    qualite.add_parser("precision", parents=[commun]).set_defaults(fn=qualite_precision)
+    p = qualite.add_parser("evaluer", parents=[commun])
+    p.add_argument("--jeu", required=True, help="CSV annoté (voir docs/qualite)")
+    p.set_defaults(fn=qualite_evaluer)
     args = parser.parse_args(argv)
     args.dry_run = getattr(args, "dry_run", False)
     return int(args.fn(args))

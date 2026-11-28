@@ -75,13 +75,14 @@ def _livraisons():
     return s, inc
 
 
-def _tranche_verticale(tmp_path: Path, monkeypatch, tenant=A, avec_trafic=True):
+def _tranche_verticale(tmp_path: Path, monkeypatch, tenant=A, avec_trafic=True, pages=None):
     """Corpus initial -> crawl d'un site -> changement d'article publié par la DILA."""
     wh, st = InMemoryWarehouse(), StockageLocal(tmp_path)
     source, inc = _livraisons()
     corpus_quotidien(wh, st, source)
     site = SiteFactice(
-        {
+        pages
+        or {
             "https://a.fr/essai": _page(
                 "La période d'essai (article L. 1221-19 du code du travail)."
             ),
@@ -329,3 +330,19 @@ def test_trafic_search_console_rapproche_malgre_url_differente(tmp_path, monkeyp
     clics = {a["page_url"]: a["clics_90j"] for a in bilan.nouvelles}
     assert clics == {"https://a.fr/cdd": 77, "https://a.fr/essai": None}
     assert bilan.nouvelles[0]["page_url"] == "https://a.fr/cdd"
+
+
+def test_f5_valeur_perimee_signalee(tmp_path, monkeypatch):
+    """La page mentionne encore « deux mois », valeur retirée par la réforme (F5)."""
+    wh = _tranche_verticale(
+        tmp_path,
+        monkeypatch,
+        avec_trafic=False,
+        pages={
+            "https://a.fr/essai": _page("Essai : deux mois maximum (art. L. 1221-19)."),
+            "https://a.fr/cdd": _page("Voir L. 1221-19, sans précision de durée."),
+        },
+    )
+    bilan = generer_alertes(wh, A, wh.select("marts.changement_article"), maintenant=MAINTENANT)
+    perimees = {a["page_url"]: a["valeurs_perimees"] for a in bilan.nouvelles}
+    assert perimees == {"https://a.fr/essai": ["2 mois"], "https://a.fr/cdd": []}

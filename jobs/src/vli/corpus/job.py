@@ -277,6 +277,7 @@ def _ecrire_changements(
                 "date_effet": _iso(c.date_effet),
                 "diff_resume": c.diff_resume,
                 "diff_unifie": c.diff_unifie,
+                "valeurs_retirees": list(c.valeurs_retirees),
                 "increment": inc,
                 "detecte_le": maintenant,
             }

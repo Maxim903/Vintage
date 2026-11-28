@@ -43,6 +43,7 @@ export const TABLES_CLIENT = {
     "date_effet",
     "cree_le",
     "email_envoye_le",
+    "valeurs_perimees",
   ],
 } as const;
 

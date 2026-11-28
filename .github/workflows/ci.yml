@@ -61,6 +61,18 @@ jobs:
       - run: npm test
       - run: npm run build
 
+  images:
+    name: Construction des images Docker
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t vli-jobs jobs
+      - run: >-
+          docker build -t vli-web
+          --build-arg NEXT_PUBLIC_SUPABASE_URL=https://exemple.supabase.co
+          --build-arg NEXT_PUBLIC_SUPABASE_ANON_KEY=cle-publique-factice-pour-build
+          apps/web
+
   terraform:
     name: Terraform
     runs-on: ubuntu-latest

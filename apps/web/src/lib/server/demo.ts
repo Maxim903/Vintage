@@ -39,6 +39,7 @@ export const ALERTES_DEMO: AlerteVue[] = [
   score_rattachement: score as number,
   date_effet: "2027-01-01",
   cree_le: new Date().toISOString(),
+  valeurs_perimees: i === 0 ? ["2 mois"] : [],
   changement: CHANGEMENT,
 }));
 
@@ -46,3 +47,21 @@ export const VERSIONS_DEMO = new Map([
   ["LEGIARTI000006901112", { texte: "La période d'essai du salarié en contrat de travail à durée indéterminée a une durée maximale de deux mois pour les ouvriers et les employés.", date_debut: "2008-06-27", etat: "MODIFIE" }],
   ["LEGIARTI000099999999", { texte: "La période d'essai du salarié en contrat de travail à durée indéterminée a une durée maximale de trois mois pour les ouvriers et les employés.\nElle peut être renouvelée une fois.", date_debut: "2027-01-01", etat: "VIGUEUR_DIFF" }],
 ]);
+
+export const DEMO_NOTION = {
+  notion: { notion_id: "N0123456789abcde", libelle: "période d'essai", situation_de_vie: "être embauché en CDI" },
+  extractions: [
+    { notion_id: "N0123456789abcde", article_version_id: "LEGIARTI000006901112", score_confiance: 0.95, modele_llm: "modele-demo", version_prompt: "v1", extrait_le: "2026-11-20T10:00:00Z", statut_validation: "AUTO" },
+  ],
+  versions: [
+    { version_id: "LEGIARTI000006901112", article_id: "ART1", num: "L1221-19", etat: "VIGUEUR", date_debut: "2008-06-27", date_fin: null, texte: "La période d'essai du salarié en contrat de travail à durée indéterminée a une durée maximale de deux mois pour les ouvriers et les employés." },
+  ],
+  historique: [
+    { version_id: "LEGIARTI000099999999", article_id: "ART1", num: "L1221-19", etat: "VIGUEUR_DIFF", date_debut: "2027-01-01", date_fin: null, texte: null },
+    { version_id: "LEGIARTI000006901112", article_id: "ART1", num: "L1221-19", etat: "VIGUEUR", date_debut: "2008-06-27", date_fin: "2027-01-01", texte: null },
+  ],
+  liens: [
+    { page_url: "https://exemple-juridique.fr/periode-essai-cdi", article_id: "ART1", notion_id: null, methode: "CITATION_EXPLICITE", score_rattachement: 1, detecte_le: "2026-11-23T03:10:00Z" },
+    { page_url: "https://exemple-juridique.fr/embauche-guide", article_id: "ART1", notion_id: "N0123456789abcde", methode: "LLM", score_rattachement: 0.55, detecte_le: "2026-11-23T03:12:00Z" },
+  ],
+};

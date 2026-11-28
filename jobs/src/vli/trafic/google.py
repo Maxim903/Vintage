@@ -125,3 +125,27 @@ class ClientGoogleSearchConsole:
             raise
         lignes = data.get("rows", [])
         return lignes if isinstance(lignes, list) else []
+
+
+def revoquer_connexion(connexion: dict[str, str], cle_kms: str) -> None:
+    """Révoque le jeton chez Google puis supprime le secret (idempotent)."""
+    from google.api_core.exceptions import NotFound
+    from google.cloud import secretmanager
+
+    ref = connexion["secret_ref"]
+    if "/secrets/gsc-" not in ref:
+        return
+    try:
+        jeton = lire_jeton(ref, connexion["id"], cle_kms)
+        req = urllib.request.Request(  # noqa: S310 (URL fixe https)
+            "https://oauth2.googleapis.com/revoke",
+            data=urllib.parse.urlencode({"token": jeton}).encode(),
+            method="POST",
+        )
+        try:
+            urllib.request.urlopen(req, timeout=30).close()  # noqa: S310
+        except urllib.error.HTTPError:
+            pass  # déjà révoqué côté Google
+        secretmanager.SecretManagerServiceClient().delete_secret(name=ref)
+    except NotFound:
+        pass

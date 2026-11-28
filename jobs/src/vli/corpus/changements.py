@@ -20,12 +20,12 @@ from dataclasses import dataclass
 from datetime import date
 
 from vli.corpus.legi_xml import VersionArticle
+from vli.corpus.valeurs import valeurs_retirees
 
 ETATS_ABROGATION = {"ABROGE", "ABROGE_DIFF", "ANNULE", "PERIME", "TRANSFERE"}
 # Version prévue mais jamais entrée en vigueur : conservée, mais ignorée pour la détection.
 ETATS_IGNORES = {"MODIFIE_MORT_NE"}
 _MOT_RE = re.compile(r"\w+(?:[.,]\d+)*", re.UNICODE)
-_MONTANT_RE = re.compile(r"\d[\d  .,]*\s?(?:€|euros?|%|jours?|mois|ans?|heures?|semaines?)", re.I)
 
 
 @dataclass(frozen=True)
@@ -40,6 +40,7 @@ class Changement:
     date_effet: date | None
     diff_resume: str
     diff_unifie: str
+    valeurs_retirees: tuple[str, ...] = ()
 
 
 def identifiant(article_id: str, avant: str | None, apres: str | None, type_: str) -> str:
@@ -63,16 +64,13 @@ def differentiel(avant: str, apres: str) -> tuple[str, str]:
         )
     )
     resume = f"Rédaction modifiée : {ajoutes} mot(s) ajouté(s), {supprimes} mot(s) supprimé(s)."
-    m_avant = set(m.strip() for m in _MONTANT_RE.findall(avant))
-    m_apres = set(m.strip() for m in _MONTANT_RE.findall(apres))
-    if m_avant != m_apres:
-        retires = sorted(m_avant - m_apres)
-        nouveaux = sorted(m_apres - m_avant)
-        if retires or nouveaux:
-            resume += (
-                f" Valeurs chiffrées retirées : {', '.join(retires) or 'aucune'} ;"
-                f" ajoutées : {', '.join(nouveaux) or 'aucune'}."
-            )
+    retires = valeurs_retirees(avant, apres)
+    nouveaux = valeurs_retirees(apres, avant)
+    if retires or nouveaux:
+        resume += (
+            f" Valeurs chiffrées retirées : {', '.join(retires) or 'aucune'} ;"
+            f" ajoutées : {', '.join(nouveaux) or 'aucune'}."
+        )
     if not ajoutes and not supprimes:
         resume = "Texte inchangé (métadonnées de version modifiées)."
     return resume, unifie
@@ -131,6 +129,7 @@ def detecter(
             )
         elif prec is not None:
             resume, unifie = differentiel(prec.texte, v.texte)
+            retirees = tuple(valeurs_retirees(prec.texte, v.texte))
             cid = identifiant(v.article_id, prec.version_id, v.version_id, "MODIFICATION")
             out[cid] = Changement(
                 cid,
@@ -143,6 +142,7 @@ def detecter(
                 v.date_debut,
                 resume,
                 unifie,
+                retirees,
             )
 
     for v in nouvelles.values():
@@ -173,6 +173,7 @@ def detecter(
             v.date_fin,
             "Article transféré." if v.etat == "TRANSFERE" else "Article abrogé.",
             "",
+            tuple(valeurs_retirees(v.texte, "")),  # article abrogé : toutes ses valeurs
         )
     return sorted(out.values(), key=lambda c: (c.article_id, c.type))
 

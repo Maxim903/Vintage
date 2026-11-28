@@ -49,6 +49,21 @@ variable "google_oauth_client_id" {
   default = ""
 }
 
+variable "image_web" {
+  type    = string
+  default = ""
+}
+
+variable "supabase_anon_key" {
+  type    = string
+  default = ""
+}
+
+variable "stripe_prix_veille" {
+  type    = string
+  default = ""
+}
+
 variable "llm" {
   type    = map(string)
   default = {}
@@ -66,7 +81,10 @@ module "plateforme" {
   email_expediteur  = var.email_expediteur
 
   google_oauth_client_id = var.google_oauth_client_id
-  jobs_actifs            = ["corpus", "alertes", "sync", "trafic"]
+  image_web              = var.image_web
+  supabase_anon_key      = var.supabase_anon_key
+  stripe_prix_veille     = var.stripe_prix_veille
+  jobs_actifs            = ["corpus", "crawl", "alertes", "sync", "trafic", "rgpd"]
   schemas_dir            = "${path.root}/../../../../warehouse/schemas"
 }
 

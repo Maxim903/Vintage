@@ -39,6 +39,8 @@ def composer(
         effet = f", effet le {a['date_effet']}" if a.get("date_effet") else ""
         clics = f" — {a['clics_90j']} clics / 90 j" if a.get("clics_90j") is not None else ""
         verif = " [à vérifier]" if a.get("a_verifier") else ""
+        if a.get("valeurs_perimees"):
+            verif += f" — mentionne encore : {', '.join(a['valeurs_perimees'])}"
         lignes_txt.append(f"- {a['page_url']} : {quoi}{effet}{clics}{verif}")
         lignes_html.append(
             f'<li><a href="{html.escape(a["page_url"])}">{html.escape(a["page_url"])}</a> : '

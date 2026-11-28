@@ -17,6 +17,7 @@ Chaque décision porte un statut : **Validée** (tranchée par le porteur du pro
 | Q4 | Quotas par défaut | 1 site, 2 000 pages suivies, budget LLM mensuel plafonné par tenant | Provisoire | 2026-11-28 |
 | Q5 | Région Supabase | Paris (eu-west-3) | Provisoire | 2026-11-28 |
 | Q6 | Site de démonstration | Site de test construit pour la tranche verticale, puis un site réel du segment 1 | Provisoire | 2026-11-28 |
+| Q8 | Suppression des données à la résiliation | Purge complète 30 jours après la résiliation (délai de grâce pour un réabonnement) : BigQuery client, pages archivées, jetons Search Console, puis Supabase. Factures Stripe conservées (obligations comptables) | Provisoire | 2026-11-28 |
 | Q7 | Durées de conservation | Pages crawlées : durée de l'abonnement ; Search Console : 16 mois ; journaux : 13 mois | Provisoire | 2026-11-28 |
 
 ## Points ouverts

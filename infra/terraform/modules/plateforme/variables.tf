@@ -52,6 +52,7 @@ variable "planification" {
     crawl   = "0 3 * * 1" # hebdomadaire
     sync    = "*/15 * * * *"
     trafic  = "30 4 * * *" # quotidien, avant le job d'alertes
+    rgpd    = "0 2 * * *"  # quotidien : purge des tenants résiliés depuis plus de 30 jours
   }
 }
 
@@ -60,7 +61,7 @@ variable "jobs_actifs" {
   type        = list(string)
   default     = []
   validation {
-    condition     = alltrue([for j in var.jobs_actifs : contains(["corpus", "alertes", "crawl", "sync", "trafic"], j)])
+    condition     = alltrue([for j in var.jobs_actifs : contains(["corpus", "alertes", "crawl", "sync", "trafic", "rgpd"], j)])
     error_message = "Job inconnu dans jobs_actifs."
   }
 }
@@ -100,6 +101,24 @@ variable "email_expediteur" {
 
 variable "google_oauth_client_id" {
   description = "Identifiant client OAuth Google (public ; le secret est dans Secret Manager)."
+  type        = string
+  default     = ""
+}
+
+variable "image_web" {
+  description = "Image de l'application Next.js (vide : service non déployé)."
+  type        = string
+  default     = ""
+}
+
+variable "supabase_anon_key" {
+  description = "Clé publique « anon » Supabase (publique par nature, protégée par la RLS)."
+  type        = string
+  default     = ""
+}
+
+variable "stripe_prix_veille" {
+  description = "Identifiant du prix Stripe de l'offre Veille (price_…)."
   type        = string
   default     = ""
 }
