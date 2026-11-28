@@ -79,7 +79,7 @@ jobs:
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
         run: |
-          npx --yes supabase@latest db push --db-url "$SUPABASE_DB_URL" --workdir .
+          npx --yes supabase@3.4.0 db push --db-url "$SUPABASE_DB_URL" --workdir . --yes
 
       - name: Appliquer Terraform
         if: ${{ inputs.appliquer }}
