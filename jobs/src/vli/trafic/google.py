@@ -14,6 +14,17 @@ from vli.trafic.search_console import TAILLE_PAGE, AccesPerdu, Connexion
 
 URL_JETON = "https://oauth2.googleapis.com/token"
 URL_API = "https://searchconsole.googleapis.com/webmasters/v3/sites"
+# Erreurs OAuth propres au jeton d'un client (révoqué, expiré) : seules celles-ci sont
+# traitées comme une perte d'accès normale ; toute autre erreur fait échouer le lot.
+ERREURS_JETON_CLIENT = {"invalid_grant"}
+
+
+def erreur_oauth(e: urllib.error.HTTPError) -> str:
+    try:
+        corps = json.loads(e.read() or b"{}")
+    except (ValueError, OSError):
+        return ""
+    return str(corps.get("error", "")) if isinstance(corps, dict) else ""
 
 
 def lire_jeton(reference: str, connexion_id: str, cle_kms: str) -> str:
@@ -78,8 +89,10 @@ class ClientGoogleSearchConsole:
                     {"content-type": "application/x-www-form-urlencoded"},
                 )
             except urllib.error.HTTPError as e:
-                if e.code in (400, 401):
+                if erreur_oauth(e) in ERREURS_JETON_CLIENT:
                     raise AccesPerdu(c.id) from None
+                # invalid_client, unauthorized_client… : notre configuration est en cause,
+                # le lot doit échouer (alerte d'exploitation) et non passer en silence.
                 raise
             self._jetons[c.id] = str(data["access_token"])
         return self._jetons[c.id]
@@ -106,7 +119,8 @@ class ClientGoogleSearchConsole:
                 },
             )
         except urllib.error.HTTPError as e:
-            if e.code in (401, 403):
+            if e.code == 403:
+                # Le compte Google n'a plus accès à la propriété (droits retirés par le client).
                 raise AccesPerdu(connexion.id) from None
             raise
         lignes = data.get("rows", [])
