@@ -22,6 +22,7 @@ from datetime import date, datetime, timedelta
 
 from vli.llm import SEUIL_CONFIANCE_DEFAUT
 from vli.ops import utcnow
+from vli.urls import cle_url
 from vli.warehouse import Row, TenantScope, Warehouse
 
 FENETRE_TRAFIC_JOURS = 90
@@ -55,7 +56,8 @@ def _clics_90j(scope: TenantScope, maintenant: datetime) -> dict[str, int]:
     for t in scope.select("client.client_trafic_page"):
         mois = t["mois"] if isinstance(t["mois"], date) else date.fromisoformat(str(t["mois"]))
         if mois >= debut:
-            clics[t["page_url"]] = clics.get(t["page_url"], 0) + int(t["clics"])
+            k = cle_url(t["page_url"])  # URL Search Console et URL du sitemap rapprochées
+            clics[k] = clics.get(k, 0) + int(t["clics"])
     return clics
 
 
@@ -105,7 +107,7 @@ def generer_alertes(
                 "changement_id": c["changement_id"],
                 "article_id": c["article_id"],
                 "page_url": url,
-                "clics_90j": clics.get(url),
+                "clics_90j": clics.get(cle_url(url)),
                 "priorite": None,
                 "statut": "A_TRAITER",
                 "a_verifier": score < seuil,

@@ -11,6 +11,10 @@ const schema = z.object({
   STRIPE_WEBHOOK_SECRET: z.string().startsWith("whsec_").optional(),
   STRIPE_PRIX_VEILLE: z.string().startsWith("price_").optional(),
   URL_APP: z.url().optional(),
+  GOOGLE_OAUTH_CLIENT_ID: z.string().endsWith(".apps.googleusercontent.com").optional(),
+  GOOGLE_OAUTH_CLIENT_SECRET: z.string().min(10).optional(),
+  KMS_CLE_JETONS: z.string().startsWith("projects/").optional(),
+  SECRET_COOKIE: z.string().min(32).optional(),
 });
 
 /** Valeur obligatoire pour une fonctionnalité donnée (erreur explicite si absente). */

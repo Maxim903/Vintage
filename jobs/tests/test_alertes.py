@@ -307,3 +307,25 @@ def test_echec_partiel_aucun_destinataire_ne_recoit_deux_fois(tmp_path, monkeypa
     assert email.appels == 3  # a, b (échec), puis b seulement à la reprise
     assert all(a["email_envoye_le"] for a in TenantScope(wh, A).select("client.client_alerte"))
     assert not any("@" in r["cle"] for r in wh.select("ops.email_envoye"))
+
+
+def test_trafic_search_console_rapproche_malgre_url_differente(tmp_path, monkeypatch):
+    """Search Console renvoie https://www.a.fr/cdd/ ; le sitemap donne https://a.fr/cdd."""
+    wh = _tranche_verticale(tmp_path, monkeypatch, avec_trafic=False)
+    TenantScope(wh, A).insert_rows(
+        "client.client_trafic_page",
+        [
+            {
+                "site_id": "S1",
+                "page_url": "https://www.a.fr/cdd/",
+                "mois": "2026-11-01",
+                "clics": 77,
+                "impressions": 1,
+                "recupere_le": "x",
+            },
+        ],
+    )
+    bilan = generer_alertes(wh, A, wh.select("marts.changement_article"), maintenant=MAINTENANT)
+    clics = {a["page_url"]: a["clics_90j"] for a in bilan.nouvelles}
+    assert clics == {"https://a.fr/cdd": 77, "https://a.fr/essai": None}
+    assert bilan.nouvelles[0]["page_url"] == "https://a.fr/cdd"

@@ -14,6 +14,7 @@ gcp = [
     "google-cloud-storage>=2.18",
     "google-cloud-secret-manager>=2.20",
     "google-auth[requests]>=2.35",
+    "google-cloud-kms>=3.0",
 ]
 
 [dependency-groups]

@@ -161,6 +161,37 @@ def sync_statuts(args: argparse.Namespace) -> int:
     return 0
 
 
+def sync_search_console(args: argparse.Namespace) -> int:
+    from vli.sites import DepotSitesSupabase
+    from vli.trafic.google import ClientGoogleSearchConsole
+    from vli.trafic.search_console import Connexion, recuperer_trafic
+
+    connexions = [
+        Connexion(
+            str(c["id"]),
+            str(c["tenant_id"]),
+            str(c["site_id"]),
+            str(c["propriete_gsc"]),
+            str(c["secret_ref"]),
+        )
+        for c in DepotSitesSupabase.depuis_env().connexions_search_console()
+    ]
+    bilan = recuperer_trafic(
+        _entrepot_partage(),
+        connexions,
+        ClientGoogleSearchConsole.depuis_env(),
+        dry_run=args.dry_run,
+    )
+    journaliser(
+        "trafic_recupere",
+        connexions=bilan.connexions,
+        lignes=bilan.lignes,
+        acces_perdus=len(bilan.acces_perdus),
+        dry_run=args.dry_run,
+    )
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     # --dry-run est accepté avant ou après la commande : `vli --dry-run corpus quotidien`
     # comme `vli corpus quotidien --dry-run`.
@@ -195,6 +226,7 @@ def main(argv: list[str] | None = None) -> int:
     alertes.add_parser("generer", parents=[commun]).set_defaults(fn=alertes_generer)
     sync = sous.add_parser("sync").add_subparsers(dest="action", required=True)
     sync.add_parser("statuts", parents=[commun]).set_defaults(fn=sync_statuts)
+    sync.add_parser("search-console", parents=[commun]).set_defaults(fn=sync_search_console)
     args = parser.parse_args(argv)
     args.dry_run = getattr(args, "dry_run", False)
     return int(args.fn(args))

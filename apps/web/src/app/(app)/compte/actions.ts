@@ -139,3 +139,34 @@ export async function ouvrirPortail(): Promise<void> {
   });
   redirect(portail.url);
 }
+
+/** Révocation Search Console : jeton révoqué chez Google, secret supprimé, connexion close. */
+export async function revoquerSearchConsole(form: FormData): Promise<void> {
+  const ctx = await contexte();
+  if (ctx.role !== "proprietaire") throw new Error("Réservé au propriétaire du compte");
+  const id = z.string().regex(UUID).parse(form.get("connexion_id"));
+  if (modeDemo()) redirect("/compte?gsc=revoque");
+  const { lireJeton, supprimerJeton } = await import("@/lib/server/coffre-jetons");
+  const { revoquerChezGoogle } = await import("@/lib/server/google-oauth");
+  const service = supabaseService();
+  const { data: c } = await service
+    .from("connexions_search_console")
+    .select("id, secret_ref, revoque_le")
+    .eq("id", id)
+    .eq("tenant_id", ctx.tenantId) // jamais la connexion d'un autre client
+    .maybeSingle();
+  if (!c || c.revoque_le) redirect("/compte");
+  try {
+    await revoquerChezGoogle(await lireJeton(c.secret_ref, c.id));
+  } finally {
+    // Même si Google ne répond pas, le jeton est détruit de notre côté.
+    await supprimerJeton(c.secret_ref).catch(() => undefined);
+    await service
+      .from("connexions_search_console")
+      .update({ revoque_le: new Date().toISOString(), secret_ref: "revoque" })
+      .eq("id", c.id)
+      .eq("tenant_id", ctx.tenantId);
+  }
+  revalidatePath("/compte");
+  redirect("/compte?gsc=revoque");
+}

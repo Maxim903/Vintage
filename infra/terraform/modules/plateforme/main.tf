@@ -242,6 +242,15 @@ locals {
       timeout = "21600s"
       secrets = { SUPABASE_SERVICE_ROLE_KEY = "supabase-service-role-key" }
     }
+    trafic = {
+      sa      = "sync"
+      args    = ["sync", "search-console"]
+      timeout = "1800s"
+      secrets = {
+        SUPABASE_SERVICE_ROLE_KEY  = "supabase-service-role-key"
+        GOOGLE_OAUTH_CLIENT_SECRET = "google-oauth-client-secret"
+      }
+    }
     sync = {
       sa      = "sync"
       args    = ["sync", "statuts"]
@@ -293,6 +302,14 @@ resource "google_cloud_run_v2_job" "job" {
         env {
           name  = "VLI_EMAIL_EXPEDITEUR"
           value = var.email_expediteur
+        }
+        env {
+          name  = "GOOGLE_OAUTH_CLIENT_ID"
+          value = var.google_oauth_client_id
+        }
+        env {
+          name  = "KMS_CLE_JETONS"
+          value = google_kms_crypto_key.jetons_oauth.id
         }
         # Secrets propres à chaque job : un compte de service ne reçoit que ceux qu'il lit.
         dynamic "env" {
@@ -410,4 +427,50 @@ resource "google_artifact_registry_repository" "images" {
   format        = "DOCKER"
   labels        = local.labels
   depends_on    = [google_project_service.apis]
+}
+
+# ---------------------------------------------------------------------------
+# Jetons Search Console : un secret par connexion, nommé « gsc-<id> ».
+# L'application les crée et les supprime ; le job de trafic les lit. Les droits sont
+# restreints par condition IAM aux seuls secrets « gsc- » (aucun accès aux autres secrets).
+# ---------------------------------------------------------------------------
+# Création de secret : Google la vérifie sur le PROJET (le secret n'existe pas encore), donc
+# une condition sur le nom du secret ne peut pas s'appliquer. Rôle personnalisé limité à la
+# seule permission de création ; lecture, ajout de version et suppression restent
+# conditionnés au préfixe « gsc- » (rôle ci-dessous).
+resource "google_project_iam_custom_role" "createur_secrets" {
+  project     = var.project_id
+  role_id     = "vliCreateurSecrets${title(var.environnement)}"
+  title       = "VLI - création de secrets (jetons Search Console)"
+  permissions = ["secretmanager.secrets.create"]
+}
+
+resource "google_project_iam_member" "gsc_app_creation" {
+  project = var.project_id
+  role    = google_project_iam_custom_role.createur_secrets.id
+  member  = "serviceAccount:${google_service_account.sa["app"].email}"
+}
+
+resource "google_project_iam_member" "gsc_app" {
+  project = var.project_id
+  role    = "roles/secretmanager.admin"
+  member  = "serviceAccount:${google_service_account.sa["app"].email}"
+  condition {
+    title      = "secrets-gsc-uniquement"
+    expression = "resource.name.startsWith(\"projects/${data.google_project.courant.number}/secrets/gsc-\")"
+  }
+}
+
+resource "google_project_iam_member" "gsc_sync" {
+  project = var.project_id
+  role    = "roles/secretmanager.secretAccessor"
+  member  = "serviceAccount:${google_service_account.sa["sync"].email}"
+  condition {
+    title      = "secrets-gsc-uniquement"
+    expression = "resource.name.startsWith(\"projects/${data.google_project.courant.number}/secrets/gsc-\")"
+  }
+}
+
+data "google_project" "courant" {
+  project_id = var.project_id
 }

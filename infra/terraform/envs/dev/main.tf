@@ -44,6 +44,11 @@ variable "email_expediteur" {
   }
 }
 
+variable "google_oauth_client_id" {
+  type    = string
+  default = ""
+}
+
 variable "llm" {
   type    = map(string)
   default = {}
@@ -59,8 +64,10 @@ module "plateforme" {
   llm               = var.llm
   url_app           = var.url_app
   email_expediteur  = var.email_expediteur
-  jobs_actifs       = ["corpus", "alertes", "sync"]
-  schemas_dir       = "${path.root}/../../../../warehouse/schemas"
+
+  google_oauth_client_id = var.google_oauth_client_id
+  jobs_actifs            = ["corpus", "alertes", "sync", "trafic"]
+  schemas_dir            = "${path.root}/../../../../warehouse/schemas"
 }
 
 output "plateforme" {

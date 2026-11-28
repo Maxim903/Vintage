@@ -18,7 +18,7 @@ export interface DonneesCompte {
   quotas: { sites_max: number; pages_max: number; budget_llm_eur_mois: number } | null;
   sitesAutorises: number;
   consommation: { pages_suivies: number; cout_llm_eur: number } | null;
-  searchConsole: { site_id: string; propriete_gsc: string; revoque_le: string | null }[];
+  searchConsole: ConnexionGsc[];
 }
 
 export const LIBELLES_ABONNEMENT: Record<string, string> = {
@@ -38,3 +38,23 @@ export function abonnementDuSite(site: SiteCompte, abos: AbonnementCompte[]): Ab
   const duSite = abos.filter((a) => a.site_id === site.id);
   return duSite.find((a) => ACTIFS.has(a.statut)) ?? duSite[0] ?? null;
 }
+
+export interface ConnexionGsc {
+  id: string;
+  site_id: string;
+  propriete_gsc: string;
+  connecte_le: string;
+  revoque_le: string | null;
+}
+
+export const MESSAGES_GSC: Record<string, { texte: string; erreur: boolean }> = {
+  ok: { texte: "Search Console connectée (lecture seule). Le trafic sera récupéré cette nuit.", erreur: false },
+  revoque: { texte: "Accès Search Console révoqué et jeton supprimé.", erreur: false },
+  refuse: { texte: "Connexion annulée depuis Google.", erreur: true },
+  securite: { texte: "Connexion refusée : la demande a expiré ou n'est pas valide. Réessayez.", erreur: true },
+  portee: { texte: "Connexion refusée : seul l'accès en lecture seule est accepté.", erreur: true },
+  propriete: { texte: "Aucune propriété Search Console vérifiée ne correspond à ce site sur ce compte Google.", erreur: true },
+  echec: { texte: "La connexion n'a pas pu être enregistrée. Réessayez.", erreur: true },
+  interdit: { texte: "Réservé au propriétaire du compte.", erreur: true },
+  site: { texte: "Site introuvable.", erreur: true },
+};
