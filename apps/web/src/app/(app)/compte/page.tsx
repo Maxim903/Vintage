@@ -1,10 +1,10 @@
 import { redirect } from "next/navigation";
 import { dateFr } from "@/lib/alertes";
-import { abonnementDuSite, ACTIFS, LIBELLES_ABONNEMENT, type DonneesCompte } from "@/lib/compte";
+import { abonnementDuSite, ACTIFS, LIBELLES_ABONNEMENT, MESSAGES_GSC, type DonneesCompte } from "@/lib/compte";
 import { modeDemo } from "@/lib/server/demo";
 import { supabaseServeur } from "@/lib/server/supabase";
 import { tenantCourant } from "@/lib/server/tenant";
-import { demarrerAbonnement, ouvrirPortail, supprimerSite } from "./actions";
+import { demarrerAbonnement, ouvrirPortail, revoquerSearchConsole, supprimerSite } from "./actions";
 import { FormulaireSite } from "./FormulaireSite";
 
 export const dynamic = "force-dynamic";
@@ -20,7 +20,9 @@ const DEMO: DonneesCompte = {
   quotas: { sites_max: 1, pages_max: 2000, budget_llm_eur_mois: 20 },
   sitesAutorises: 1,
   consommation: { pages_suivies: 412, cout_llm_eur: 3.18 },
-  searchConsole: [],
+  searchConsole: [
+    { id: "22222222-2222-4222-8222-222222222222", site_id: "11111111-1111-4111-8111-111111111111", propriete_gsc: "sc-domain:exemple-juridique.fr", connecte_le: "2026-11-20T10:00:00Z", revoque_le: null },
+  ],
 };
 
 async function charger(tenantId: string): Promise<DonneesCompte> {
@@ -33,7 +35,7 @@ async function charger(tenantId: string): Promise<DonneesCompte> {
     sb.from("quotas").select("sites_max, pages_max, budget_llm_eur_mois").eq("tenant_id", tenantId).maybeSingle(),
     sb.rpc("sites_autorises", { t: tenantId }),
     sb.from("consommation").select("pages_suivies, cout_llm_eur").eq("tenant_id", tenantId).eq("mois", mois).maybeSingle(),
-    sb.from("connexions_search_console").select("site_id, propriete_gsc, revoque_le").eq("tenant_id", tenantId),
+    sb.from("connexions_search_console").select("id, site_id, propriete_gsc, connecte_le, revoque_le").eq("tenant_id", tenantId),
   ]);
   return {
     sites: sites.data ?? [],
@@ -45,10 +47,15 @@ async function charger(tenantId: string): Promise<DonneesCompte> {
   };
 }
 
-export default async function Compte({ searchParams }: { searchParams: Promise<{ abonnement?: string }> }) {
+export default async function Compte({
+  searchParams,
+}: {
+  searchParams: Promise<{ abonnement?: string; gsc?: string }>;
+}) {
   const ctx = await tenantCourant();
   if (!ctx) redirect("/connexion");
-  const { abonnement } = await searchParams;
+  const { abonnement, gsc } = await searchParams;
+  const messageGsc = gsc ? MESSAGES_GSC[gsc] : undefined;
   let d: DonneesCompte;
   try {
     d = await charger(ctx.tenantId);
@@ -112,13 +119,48 @@ export default async function Compte({ searchParams }: { searchParams: Promise<{
         <FormulaireSite />
       </section>
 
-      <section aria-labelledby="t-connexions" className="space-y-2">
+      <section aria-labelledby="t-connexions" className="space-y-3">
         <h2 id="t-connexions" className="text-lg font-semibold">Connexions</h2>
         <p className="text-sm text-slate-600">
-          Google Search Console (lecture seule, révocable à tout moment) : permet de classer les
-          alertes par trafic réel. {d.searchConsole.filter((c) => !c.revoque_le).length} connexion(s) active(s).
+          Google Search Console, en <strong>lecture seule</strong> : nous lisons les clics et
+          impressions par page pour classer les alertes par trafic réel. Le jeton est chiffré et
+          vous pouvez révoquer l&apos;accès à tout moment.
         </p>
-        <p className="text-sm text-slate-500">La connexion depuis cet écran arrive dans la prochaine version.</p>
+        {messageGsc && (
+          <p role="status" className={`rounded p-3 text-sm ${messageGsc.erreur ? "bg-red-50 text-red-900" : "bg-green-50 text-green-900"}`}>
+            {messageGsc.texte}
+          </p>
+        )}
+        {d.sites.length === 0 ? (
+          <p className="text-sm text-slate-500">Ajoutez d&apos;abord un site.</p>
+        ) : (
+          <ul className="divide-y divide-slate-100 rounded border border-slate-200">
+            {d.sites.map((s) => {
+              const c = d.searchConsole.find((x) => x.site_id === s.id && !x.revoque_le);
+              return (
+                <li key={s.id} className="flex flex-wrap items-center gap-3 p-3">
+                  <div className="min-w-0 flex-1">
+                    <p className="font-medium">{s.url_racine}</p>
+                    <p className="text-sm text-slate-600">
+                      {c ? `Connectée à ${c.propriete_gsc} depuis le ${dateFr(c.connecte_le)}` : "Non connectée : les alertes sont classées par score de rattachement."}
+                    </p>
+                  </div>
+                  {proprietaire &&
+                    (c ? (
+                      <form action={revoquerSearchConsole}>
+                        <input type="hidden" name="connexion_id" value={c.id} />
+                        <button className="rounded px-3 py-1.5 text-sm ring-1 ring-red-300 text-red-800">Révoquer l&apos;accès</button>
+                      </form>
+                    ) : (
+                      <a href={`/api/search-console/connexion?site_id=${s.id}`} className="rounded bg-slate-900 px-3 py-1.5 text-sm text-white">
+                        Connecter Search Console
+                      </a>
+                    ))}
+                </li>
+              );
+            })}
+          </ul>
+        )}
       </section>
 
       <section aria-labelledby="t-abonnement" className="space-y-2">
