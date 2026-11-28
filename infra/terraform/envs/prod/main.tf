@@ -41,7 +41,7 @@ module "plateforme" {
   email_alertes_ops = var.email_alertes_ops
   supabase_url      = var.supabase_url
   llm               = var.llm
-  jobs_actifs       = ["corpus"]
+  jobs_actifs       = ["corpus", "alertes", "sync"]
   schemas_dir       = "${path.root}/../../../../warehouse/schemas"
 }
 

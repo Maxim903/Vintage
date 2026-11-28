@@ -226,14 +226,28 @@ locals {
   # Jobs connus ; seuls ceux listés dans var.jobs_actifs sont créés et planifiés,
   # pour ne jamais déclencher une commande que l'image ne sait pas encore exécuter.
   jobs_connus = {
-    corpus  = { sa = "ingestion", args = ["corpus", "quotidien"], timeout = "3600s" }
-    alertes = { sa = "ingestion", args = ["alertes", "generer"], timeout = "1800s" }
+    corpus = { sa = "ingestion", args = ["corpus", "quotidien"], timeout = "3600s", secrets = {} }
+    alertes = {
+      sa      = "ingestion"
+      args    = ["alertes", "generer"]
+      timeout = "1800s"
+      secrets = {
+        SUPABASE_SERVICE_ROLE_KEY = "supabase-service-role-key"
+        BREVO_API_KEY             = "brevo-api-key"
+      }
+    }
     crawl = {
       sa      = "crawl"
       args    = concat(["crawl", "hebdomadaire"], var.llm_appels_payants ? ["--autoriser-appels-payants"] : [])
       timeout = "21600s"
+      secrets = { SUPABASE_SERVICE_ROLE_KEY = "supabase-service-role-key" }
     }
-    sync = { sa = "sync", args = ["sync", "statuts"], timeout = "600s" }
+    sync = {
+      sa      = "sync"
+      args    = ["sync", "statuts"]
+      timeout = "600s"
+      secrets = { SUPABASE_SERVICE_ROLE_KEY = "supabase-service-role-key" }
+    }
   }
   jobs = { for k, v in local.jobs_connus : k => v if contains(var.jobs_actifs, k) }
 }
@@ -273,11 +287,23 @@ resource "google_cloud_run_v2_job" "job" {
           value = var.supabase_url
         }
         env {
-          name = "SUPABASE_SERVICE_ROLE_KEY"
-          value_source {
-            secret_key_ref {
-              secret  = google_secret_manager_secret.s["supabase-service-role-key"].secret_id
-              version = "latest"
+          name  = "VLI_URL_APP"
+          value = var.url_app
+        }
+        env {
+          name  = "VLI_EMAIL_EXPEDITEUR"
+          value = var.email_expediteur
+        }
+        # Secrets propres à chaque job : un compte de service ne reçoit que ceux qu'il lit.
+        dynamic "env" {
+          for_each = each.value.secrets
+          content {
+            name = env.key
+            value_source {
+              secret_key_ref {
+                secret  = google_secret_manager_secret.s[env.value].secret_id
+                version = "latest"
+              }
             }
           }
         }
