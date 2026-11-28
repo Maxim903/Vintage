@@ -2,7 +2,7 @@
 
 Plateforme SaaS de veille d'impact réglementaire pour les éditeurs de contenu juridique : quand un article du Code du travail change, les pages concernées du site client sont signalées sous 48 h, classées par trafic.
 
-Document de référence : [`docs/dossier_v3.pdf`](docs/dossier_v3.pdf). Décisions : [`docs/decisions.md`](docs/decisions.md).
+Document de référence : [`docs/dossier_v3.pdf`](docs/dossier_v3.pdf). Décisions : [`docs/decisions.md`](docs/decisions.md). Exploitation : [`docs/exploitation.md`](docs/exploitation.md). Qualité : [`docs/qualite/README.md`](docs/qualite/README.md).
 
 > Cet outil ne fournit aucun conseil juridique.
 

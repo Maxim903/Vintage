@@ -17,3 +17,7 @@ output "cle_kms_jetons_oauth" {
 output "bucket_clients" {
   value = google_storage_bucket.clients.name
 }
+
+output "url_service_app" {
+  value = try(google_cloud_run_v2_service.app[0].uri, null)
+}

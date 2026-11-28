@@ -204,6 +204,7 @@ locals {
     "stripe-webhook-secret"      = ["app"]
     "brevo-api-key"              = ["ingestion"]
     "google-oauth-client-secret" = ["app", "sync"]
+    "secret-cookie"              = ["app"]
   }
   acces_secrets = merge([
     for s, comptes in local.secrets : { for c in comptes : "${s}-${c}" => { secret = s, sa = c } }
@@ -503,4 +504,83 @@ resource "google_project_iam_member" "gsc_sync" {
 
 data "google_project" "courant" {
   project_id = var.project_id
+}
+
+# ---------------------------------------------------------------------------
+# Application Next.js (Cloud Run, UE). Public : les pages exigent une session Supabase,
+# le webhook Stripe est vérifié par signature. Aucune clé n'est passée en clair.
+# ---------------------------------------------------------------------------
+locals {
+  secrets_app = {
+    SUPABASE_SERVICE_ROLE_KEY  = "supabase-service-role-key"
+    STRIPE_SECRET_KEY          = "stripe-secret-key"
+    STRIPE_WEBHOOK_SECRET      = "stripe-webhook-secret"
+    GOOGLE_OAUTH_CLIENT_SECRET = "google-oauth-client-secret"
+    SECRET_COOKIE              = "secret-cookie"
+  }
+  env_app = {
+    GCP_PROJECT                   = var.project_id
+    NEXT_PUBLIC_SUPABASE_URL      = var.supabase_url
+    NEXT_PUBLIC_SUPABASE_ANON_KEY = var.supabase_anon_key
+    URL_APP                       = var.url_app
+    STRIPE_PRIX_VEILLE            = var.stripe_prix_veille
+    GOOGLE_OAUTH_CLIENT_ID        = var.google_oauth_client_id
+    KMS_CLE_JETONS                = google_kms_crypto_key.jetons_oauth.id
+  }
+}
+
+resource "google_cloud_run_v2_service" "app" {
+  count               = var.image_web == "" ? 0 : 1
+  project             = var.project_id
+  name                = "vli-app"
+  location            = var.region
+  ingress             = "INGRESS_TRAFFIC_ALL"
+  deletion_protection = var.environnement == "prod"
+  labels              = local.labels
+
+  template {
+    service_account = google_service_account.sa["app"].email
+    scaling {
+      min_instance_count = var.environnement == "prod" ? 1 : 0
+      max_instance_count = 10
+    }
+    containers {
+      image = var.image_web
+      ports {
+        container_port = 8080
+      }
+      dynamic "env" {
+        for_each = local.env_app
+        content {
+          name  = env.key
+          value = env.value
+        }
+      }
+      dynamic "env" {
+        for_each = local.secrets_app
+        content {
+          name = env.key
+          value_source {
+            secret_key_ref {
+              secret  = google_secret_manager_secret.s[env.value].secret_id
+              version = "latest"
+            }
+          }
+        }
+      }
+      resources {
+        limits = { cpu = "1", memory = "1Gi" }
+      }
+    }
+  }
+  depends_on = [google_project_service.apis, google_secret_manager_secret_iam_member.acces]
+}
+
+resource "google_cloud_run_v2_service_iam_member" "public" {
+  count    = var.image_web == "" ? 0 : 1
+  project  = var.project_id
+  location = var.region
+  name     = google_cloud_run_v2_service.app[0].name
+  role     = "roles/run.invoker"
+  member   = "allUsers"
 }

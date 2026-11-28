@@ -104,3 +104,21 @@ variable "google_oauth_client_id" {
   type        = string
   default     = ""
 }
+
+variable "image_web" {
+  description = "Image de l'application Next.js (vide : service non déployé)."
+  type        = string
+  default     = ""
+}
+
+variable "supabase_anon_key" {
+  description = "Clé publique « anon » Supabase (publique par nature, protégée par la RLS)."
+  type        = string
+  default     = ""
+}
+
+variable "stripe_prix_veille" {
+  description = "Identifiant du prix Stripe de l'offre Veille (price_…)."
+  type        = string
+  default     = ""
+}
