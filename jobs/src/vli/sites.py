@@ -64,6 +64,15 @@ class DepotSitesSupabase:
             "/rest/v1/sites?actif=eq.true&select=id,tenant_id,url_racine,sitemap_url,"
             "tenants!inner(statut)&tenants.statut=eq.actif"
         )
+        # Seuls les sites couverts par un abonnement en cours sont crawlés (un abonnement par site).
+        payes = {
+            str(a["site_id"])
+            for a in self._get(
+                "/rest/v1/abonnements?select=site_id&statut=in.(active,trialing,past_due)"
+            )
+            if a.get("site_id")
+        }
+        sites = [s for s in sites if str(s["id"]) in payes]
         quotas = {
             str(q["tenant_id"]): q
             for q in self._get("/rest/v1/quotas?select=tenant_id,pages_max,budget_llm_eur_mois")
