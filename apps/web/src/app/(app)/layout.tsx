@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { tenantCourant } from "@/lib/server/tenant";
+import { tenantCourant, utilisateurConnecte } from "@/lib/server/tenant";
 
 const NAV = [
   { href: "/cette-semaine", libelle: "Cette semaine" },
@@ -11,7 +11,10 @@ const NAV = [
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const ctx = await tenantCourant();
-  if (!ctx) redirect("/connexion");
+  if (!ctx) {
+    // Connecté mais sans organisation : première connexion -> écran « Bienvenue ».
+    redirect((await utilisateurConnecte()) ? "/bienvenue" : "/connexion");
+  }
   return (
     <div className="flex min-h-screen">
       <nav aria-label="Navigation principale" className="w-56 border-r border-slate-200 p-4">
