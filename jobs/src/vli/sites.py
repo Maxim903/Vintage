@@ -41,12 +41,21 @@ class DepotSitesSupabase:
     def depuis_env(cls) -> DepotSitesSupabase:
         return cls(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_ROLE_KEY"])
 
+    def _entetes(self) -> dict[str, str]:
+        """Les clés « sb_secret_… » (nouveau format Supabase) ne sont pas des JWT : elles
+        passent seulement dans l'en-tête ``apikey``. Les anciennes clés JWT vont aussi dans
+        ``Authorization``."""
+        entetes = {"apikey": self.cle_service}
+        if not self.cle_service.startswith("sb_"):
+            entetes["Authorization"] = f"Bearer {self.cle_service}"
+        return entetes
+
     def _get(self, chemin: str) -> list[dict[str, object]]:
         if not self.url.startswith("https://"):
             raise ValueError("SUPABASE_URL doit être en https")
         req = urllib.request.Request(  # noqa: S310 (https vérifié)
             urllib.parse.urljoin(self.url, chemin),
-            headers={"apikey": self.cle_service, "Authorization": f"Bearer {self.cle_service}"},
+            headers=self._entetes(),
         )
         with urllib.request.urlopen(req, timeout=self.timeout_s) as r:  # noqa: S310
             data: list[dict[str, object]] = json.loads(r.read())
@@ -58,7 +67,7 @@ class DepotSitesSupabase:
         req = urllib.request.Request(  # noqa: S310 (https vérifié)
             urllib.parse.urljoin(self.url, chemin),
             method=methode,
-            headers={"apikey": self.cle_service, "Authorization": f"Bearer {self.cle_service}"},
+            headers=self._entetes(),
         )
         with urllib.request.urlopen(req, timeout=self.timeout_s):  # noqa: S310
             pass

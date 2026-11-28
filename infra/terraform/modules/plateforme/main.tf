@@ -468,14 +468,8 @@ resource "google_monitoring_alert_policy" "alertes" {
   notification_channels = [google_monitoring_notification_channel.ops.id]
 }
 
-resource "google_artifact_registry_repository" "images" {
-  project       = var.project_id
-  location      = var.region
-  repository_id = "vli"
-  format        = "DOCKER"
-  labels        = local.labels
-  depends_on    = [google_project_service.apis]
-}
+# Le registre d'images « vli » est créé par infra/amorcage/initialiser-gcp.sh : il doit
+# exister avant le premier déploiement (les images y sont poussées avant terraform apply).
 
 # ---------------------------------------------------------------------------
 # Jetons Search Console : un secret par connexion, nommé « gsc-<id> ».
