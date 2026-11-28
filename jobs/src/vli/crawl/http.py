@@ -8,6 +8,8 @@
 
 from __future__ import annotations
 
+import ipaddress
+import socket
 import time
 import urllib.error
 import urllib.parse
@@ -61,10 +63,49 @@ class Cadenceur:
         self.derniers[hote] = self.horloge()
 
 
-class _SansRedirectionExterne(urllib.request.HTTPRedirectHandler):
+class DestinationInterdite(ValueError):
+    """URL pointant vers une adresse privée, locale ou réservée (protection SSRF)."""
+
+
+def hote_canonique(hote: str | None) -> str:
+    return (hote or "").lower().rstrip(".").removeprefix("www.")
+
+
+def verifier_destination(url: str, resoudre: Callable[[str], list[str]] | None = None) -> None:
+    """Refuse toute URL dont l'hôte résout vers une adresse non publique.
+
+    Le crawl visite des sites déclarés par les clients : sans ce contrôle, un site pointant
+    vers 127.0.0.1, 10.0.0.0/8, 169.254.169.254 (métadonnées cloud)… ferait interroger des
+    services internes par le job.
+    """
+    parties = urllib.parse.urlsplit(url)
+    if parties.scheme not in ("http", "https") or not parties.hostname:
+        raise DestinationInterdite(f"URL refusée : {url}")
+    if parties.port not in (None, 80, 443):
+        raise DestinationInterdite(f"Port refusé : {url}")
+    adresses = (resoudre or _resoudre)(parties.hostname)
+    if not adresses:
+        raise DestinationInterdite(f"Hôte introuvable : {parties.hostname}")
+    for a in adresses:
+        ip = ipaddress.ip_address(a.split("%", 1)[0])
+        if not ip.is_global or ip.is_multicast:
+            raise DestinationInterdite(f"Adresse non publique refusée : {parties.hostname}")
+
+
+def _resoudre(hote: str) -> list[str]:
+    try:
+        return sorted({str(i[4][0]) for i in socket.getaddrinfo(hote, None)})
+    except socket.gaierror:
+        return []
+
+
+class _RedirectionsControlees(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[no-untyped-def]
-        if urllib.parse.urlsplit(newurl).hostname != urllib.parse.urlsplit(req.full_url).hostname:
-            return None  # redirection vers un autre site : non suivie
+        avant = hote_canonique(urllib.parse.urlsplit(req.full_url).hostname)
+        apres = hote_canonique(urllib.parse.urlsplit(newurl).hostname)
+        if avant != apres:
+            return None  # redirection vers un autre site : non suivie (www. accepté)
+        verifier_destination(newurl)
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
@@ -75,14 +116,14 @@ class RecuperateurHttp:
     timeout_s: float = 20.0
 
     def __post_init__(self) -> None:
-        self._ouvreur = urllib.request.build_opener(_SansRedirectionExterne())
+        self._ouvreur = urllib.request.build_opener(_RedirectionsControlees())
 
     def get(
         self, url: str, *, etag: str | None = None, last_modified: str | None = None
     ) -> Reponse:
+        verifier_destination(url)
         parties = urllib.parse.urlsplit(url)
-        if parties.scheme not in ("http", "https") or not parties.hostname:
-            raise ValueError(f"URL refusée : {url}")
+        assert parties.hostname is not None  # vérifié ci-dessus
         self.cadenceur.attendre(parties.hostname, self.delais_robots.get(parties.hostname))
         entetes = {"User-Agent": USER_AGENT, "Accept": "text/html,application/xml;q=0.9,*/*;q=0.5"}
         if etag:

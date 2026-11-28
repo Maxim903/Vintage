@@ -106,7 +106,8 @@ def crawler_site(
                         )
                     continue
                 page = extraire(rep.contenu)
-                sha = hashlib.sha256(page.texte.encode()).hexdigest()
+                # Empreinte du titre ET du texte : un titre modifié relance le rattachement.
+                sha = hashlib.sha256(f"{page.titre or ''}\n{page.texte}".encode()).hexdigest()
                 if sha == avant.get("contenu_sha256"):
                     bilan.inchangees += 1
                     continue
