@@ -19,7 +19,7 @@ from pydantic import BaseModel, ValidationError
 
 from vli.costs import PaidCallGuard
 from vli.ops import utcnow
-from vli.providers.base import PaidProvider, PaidRequest
+from vli.providers.base import CallResult, PaidProvider, PaidRequest
 
 SEUIL_CONFIANCE_DEFAUT = 0.7  # décision Q1 (provisoire), docs/decisions.md
 
@@ -51,6 +51,14 @@ class LlmOutput[T: BaseModel]:
     genere_le: datetime
     confiance: float
     a_verifier: bool
+
+
+def _analyser[T: BaseModel](tache: LlmJsonTask[T], res: CallResult) -> T | None:
+    """Valeur validée par le schéma, ou ``None`` si la réponse est inexploitable."""
+    try:
+        return tache.schema.model_validate(json.loads(str(res.data.get("texte", ""))))
+    except (json.JSONDecodeError, ValidationError):
+        return None
 
 
 def _confiance(valeur: BaseModel) -> float:
@@ -88,7 +96,7 @@ def executer_tache[T: BaseModel](
                 "essai": essai,
             },
         )
-        res = guard.call(provider, req)
+        res = guard.call(provider, req, valider=lambda r: _analyser(tache, r) is not None)
         if res is None:
             return None
         dernier_brut = str(res.data.get("texte", ""))
