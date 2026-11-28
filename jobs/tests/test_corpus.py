@@ -53,7 +53,8 @@ def _archive_complete() -> bytes:
                 "2999-01-01",
                 "<p>Livre II.</p>",
                 [(LIVRE2, "VIGUEUR", "2008-05-01", "2999-01-01")],
-                livre="Livre II : Le contrat de travail",
+                partie="Deuxième partie : Les relations collectives de travail",
+                livre="Livre Ier : Les syndicats professionnels",
             ),
             chemin_article(AUTRE_CODE, "LEGITEXT000006070721"): article_xml(
                 AUTRE_CODE,
@@ -243,16 +244,23 @@ def _article_dans(partie: str, livre: str):  # type: ignore[no-untyped-def]
     return v
 
 
-def test_perimetre_premiere_partie_livre_premier():
+def test_perimetre_premiere_partie():
+    # Périmètre validé : toute la Première partie (« Les relations individuelles de travail »).
     # Chaque partie du Code du travail a son propre « Livre Ier » : seule la première compte.
     assert dans_perimetre(
         _article_dans("Première partie : Les relations individuelles", "Livre Ier : X")
     )
+    assert dans_perimetre(_article_dans("Première partie : X", "Livre II : Le contrat de travail"))
     assert dans_perimetre(_article_dans("PREMIÈRE PARTIE : X", "LIVRE Ier : X"))
     assert not dans_perimetre(_article_dans("Cinquième partie : L'emploi", "Livre Ier : X"))
-    assert not dans_perimetre(_article_dans("Première partie : X", "Livre II : X"))
+    assert not dans_perimetre(_article_dans("Deuxième partie : X", "Livre II : X"))
     assert dans_perimetre(
-        _article_dans("Première partie : X", "Livre II : X"), sections=("Première partie",)
+        _article_dans("Première partie : X", "Livre Ier : X"),
+        sections=("Première partie", "Livre Ier"),
+    )
+    assert not dans_perimetre(
+        _article_dans("Première partie : X", "Livre II : X"),
+        sections=("Première partie", "Livre Ier"),
     )
 
 

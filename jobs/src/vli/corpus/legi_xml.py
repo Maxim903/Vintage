@@ -129,7 +129,7 @@ def lire_article(xml_octets: bytes) -> VersionArticle | None:
 # Le Code du travail compte huit parties, chacune avec son propre « Livre Ier ».
 # Le périmètre est donc une suite de préfixes de sections, comparés sans tenir compte
 # de la casse (la DILA écrit parfois « LIVRE Ier »). Décision P1 : docs/decisions.md.
-PERIMETRE_MVP: tuple[str, ...] = ("Première partie", "Livre Ier")
+PERIMETRE_MVP: tuple[str, ...] = ("Première partie",)
 
 
 def _norme(s: str) -> str:
