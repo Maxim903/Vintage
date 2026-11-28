@@ -1,0 +1,45 @@
+{
+  "description": "E-mails d'alerte envoyés (idempotence des envois).",
+  "partition": "envoye_le",
+  "clustering": [
+    "tenant_id"
+  ],
+  "fields": [
+    {
+      "name": "cle",
+      "type": "STRING",
+      "mode": "REQUIRED",
+      "description": "hash(tenant_id, alertes)"
+    },
+    {
+      "name": "tenant_id",
+      "type": "STRING",
+      "mode": "REQUIRED"
+    },
+    {
+      "name": "fournisseur",
+      "type": "STRING",
+      "mode": "REQUIRED"
+    },
+    {
+      "name": "message_id",
+      "type": "STRING",
+      "mode": "NULLABLE"
+    },
+    {
+      "name": "nb_alertes",
+      "type": "INT64",
+      "mode": "REQUIRED"
+    },
+    {
+      "name": "nb_destinataires",
+      "type": "INT64",
+      "mode": "REQUIRED"
+    },
+    {
+      "name": "envoye_le",
+      "type": "TIMESTAMP",
+      "mode": "REQUIRED"
+    }
+  ]
+}

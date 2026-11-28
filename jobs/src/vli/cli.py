@@ -130,6 +130,37 @@ def crawl_hebdomadaire(args: argparse.Namespace) -> int:
     return 1 if echecs else 0
 
 
+def alertes_generer(args: argparse.Namespace) -> int:
+    from vli.alertes.job import Destinataires, alertes_du_jour
+    from vli.providers.base import EmailProvider
+    from vli.providers.brevo import BrevoEmailProvider
+    from vli.providers.fake import FakeEmailProvider
+    from vli.sites import DepotSitesSupabase
+
+    depot = DepotSitesSupabase.depuis_env()
+    tenants = [Destinataires(t, tuple(e)) for t, e in depot.destinataires().items()]
+    email: EmailProvider = FakeEmailProvider() if args.dry_run else BrevoEmailProvider.depuis_env()
+    bilan = alertes_du_jour(
+        _entrepot_partage(), tenants, email, os.environ.get("VLI_URL_APP", ""), dry_run=args.dry_run
+    )
+    return 1 if bilan.retards else 0
+
+
+def sync_statuts(args: argparse.Namespace) -> int:
+    from vli.alertes.sync import synchroniser_statuts
+    from vli.sites import DepotSitesSupabase
+
+    n = (
+        0
+        if args.dry_run
+        else synchroniser_statuts(
+            _entrepot_partage(), DepotSitesSupabase.depuis_env().statuts_alertes()
+        )
+    )
+    journaliser("statuts_synchronises", nb=n, dry_run=args.dry_run)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     # --dry-run est accepté avant ou après la commande : `vli --dry-run corpus quotidien`
     # comme `vli corpus quotidien --dry-run`.
@@ -160,6 +191,10 @@ def main(argv: list[str] | None = None) -> int:
     p = crawl.add_parser("hebdomadaire", parents=[commun, llm])
     p.add_argument("--site", default=None, help="identifiant d'un seul site")
     p.set_defaults(fn=crawl_hebdomadaire)
+    alertes = sous.add_parser("alertes").add_subparsers(dest="action", required=True)
+    alertes.add_parser("generer", parents=[commun]).set_defaults(fn=alertes_generer)
+    sync = sous.add_parser("sync").add_subparsers(dest="action", required=True)
+    sync.add_parser("statuts", parents=[commun]).set_defaults(fn=sync_statuts)
     args = parser.parse_args(argv)
     args.dry_run = getattr(args, "dry_run", False)
     return int(args.fn(args))
