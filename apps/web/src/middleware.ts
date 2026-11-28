@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { originePublique } from "@/lib/origine";
 
 const PUBLIQUES = ["/connexion", "/auth/callback"];
 
@@ -29,9 +30,8 @@ export async function middleware(request: NextRequest) {
   } = await supabase.auth.getUser();
   const chemin = request.nextUrl.pathname;
   if (!user && !PUBLIQUES.some((p) => chemin.startsWith(p)) && chemin !== "/api/stripe/webhook") {
-    const url = request.nextUrl.clone();
-    url.pathname = "/connexion";
-    return NextResponse.redirect(url);
+    // Adresse publique (et non 0.0.0.0:8080, adresse interne du serveur derrière Cloud Run).
+    return NextResponse.redirect(`${originePublique(request.headers)}/connexion`);
   }
   return response;
 }
