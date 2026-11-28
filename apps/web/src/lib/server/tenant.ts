@@ -32,3 +32,13 @@ export async function tenantCourant(): Promise<ContexteTenant | null> {
   const m = membres.find((x) => x.tenant_id === choisi) ?? membres[0];
   return { userId: user.id, tenantId: m.tenant_id, role: m.role };
 }
+
+/** Utilisateur connecté, avec ou sans organisation (pour l'écran « Bienvenue »). */
+export async function utilisateurConnecte(): Promise<{ id: string; email: string | null } | null> {
+  if (modeDemo()) return { id: TENANT_DEMO, email: "demo@exemple.fr" };
+  const sb = await supabaseServeur();
+  const {
+    data: { user },
+  } = await sb.auth.getUser();
+  return user ? { id: user.id, email: user.email ?? null } : null;
+}
