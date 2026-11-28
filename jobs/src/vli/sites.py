@@ -1,0 +1,74 @@
+"""Sites suivis, lus dans Supabase (propriétaire de cette donnée) par le compte de synchronisation.
+
+La clé « service role » est fournie par Secret Manager via la variable
+``SUPABASE_SERVICE_ROLE_KEY`` ; elle n'est jamais journalisée.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import urllib.parse
+import urllib.request
+from dataclasses import dataclass
+from typing import Protocol
+
+
+@dataclass(frozen=True)
+class Site:
+    id: str
+    tenant_id: str
+    url_racine: str
+    sitemap_url: str
+    pages_max: int = 2000
+    budget_llm_eur_mois: float = 20.0
+
+
+class DepotSites(Protocol):
+    def sites_actifs(self) -> list[Site]: ...
+
+
+@dataclass
+class DepotSitesSupabase:
+    url: str
+    cle_service: str
+    timeout_s: float = 30.0
+
+    @classmethod
+    def depuis_env(cls) -> DepotSitesSupabase:
+        return cls(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_ROLE_KEY"])
+
+    def _get(self, chemin: str) -> list[dict[str, object]]:
+        if not self.url.startswith("https://"):
+            raise ValueError("SUPABASE_URL doit être en https")
+        req = urllib.request.Request(  # noqa: S310 (https vérifié)
+            urllib.parse.urljoin(self.url, chemin),
+            headers={"apikey": self.cle_service, "Authorization": f"Bearer {self.cle_service}"},
+        )
+        with urllib.request.urlopen(req, timeout=self.timeout_s) as r:  # noqa: S310
+            data: list[dict[str, object]] = json.loads(r.read())
+        return data
+
+    def sites_actifs(self) -> list[Site]:
+        sites = self._get(
+            "/rest/v1/sites?actif=eq.true&select=id,tenant_id,url_racine,sitemap_url,"
+            "tenants!inner(statut)&tenants.statut=eq.actif"
+        )
+        quotas = {
+            str(q["tenant_id"]): q
+            for q in self._get("/rest/v1/quotas?select=tenant_id,pages_max,budget_llm_eur_mois")
+        }
+        out = []
+        for s in sites:
+            q = quotas.get(str(s["tenant_id"]), {})
+            out.append(
+                Site(
+                    id=str(s["id"]),
+                    tenant_id=str(s["tenant_id"]),
+                    url_racine=str(s["url_racine"]),
+                    sitemap_url=str(s["sitemap_url"]),
+                    pages_max=int(str(q.get("pages_max", 2000))),
+                    budget_llm_eur_mois=float(str(q.get("budget_llm_eur_mois", 20))),
+                )
+            )
+        return out
