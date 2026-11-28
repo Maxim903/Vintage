@@ -328,3 +328,83 @@ def test_rattachement_llm_limite_aux_notions_connues(tmp_path, monkeypatch):
         (essai, "V1", "LLM")
     ]
     assert liens[0]["score_rattachement"] == 0.6 and liens[0]["version_prompt"] == "v1"
+
+
+# --- Corrections de revue : SSRF, bombe gzip, sitemap indisponible, titre ------------
+
+
+@pytest.mark.parametrize(
+    ("url", "adresses", "autorise"),
+    [
+        ("https://editeur.fr/page", ["93.184.216.34"], True),
+        ("http://localhost/admin", ["127.0.0.1"], False),
+        ("https://interne.fr/", ["10.1.2.3"], False),
+        ("http://metadonnees/", ["169.254.169.254"], False),
+        ("https://v6.fr/", ["::1"], False),
+        ("https://mixte.fr/", ["93.184.216.34", "192.168.1.1"], False),
+        ("https://editeur.fr:8080/", ["93.184.216.34"], False),
+        ("ftp://editeur.fr/", ["93.184.216.34"], False),
+        ("https://inconnu.invalid/", [], False),
+    ],
+)
+def test_destinations_non_publiques_refusees(url, adresses, autorise):
+    from vli.crawl.http import DestinationInterdite, verifier_destination
+
+    if autorise:
+        verifier_destination(url, resoudre=lambda h: adresses)
+    else:
+        with pytest.raises(DestinationInterdite):
+            verifier_destination(url, resoudre=lambda h: adresses)
+
+
+def test_alias_www_considere_comme_le_meme_site():
+    from vli.crawl.http import hote_canonique
+    from vli.crawl.sitemap import meme_site
+
+    assert hote_canonique("WWW.Exemple.fr.") == hote_canonique("exemple.fr")
+    assert meme_site("https://www.a.fr/x", "https://a.fr")
+    assert not meme_site("https://a.fr.pirate.com/x", "https://a.fr")
+
+
+def test_bombe_gzip_refusee():
+    from vli.crawl.sitemap import SitemapInvalide, lire_sitemap
+
+    bombe = gzip.compress(b" " * (60 * 1024 * 1024))
+    assert len(bombe) < 5 * 1024 * 1024
+    with pytest.raises(SitemapInvalide):
+        lire_sitemap(bombe)
+
+
+def test_sitemap_indisponible_le_lot_echoue_et_sera_repris(tmp_path, monkeypatch):
+    wh = InMemoryWarehouse()
+    _corpus(wh)
+
+    class SitemapEnPanne(SiteFactice):
+        panne = True
+
+        def get(self, url, **kw):
+            if self.panne and "sitemap" in url:
+                return Reponse(url, 503, b"")
+            return super().get(url, **kw)
+
+    site = SitemapEnPanne({"https://a.fr/essai": _page("article L. 1221-19")})
+    with pytest.raises(Exception, match="HTTP 503"):
+        _crawler(wh, tmp_path, _site(A), site, "S1", monkeypatch)
+    site.panne = False
+    b = _crawler(wh, tmp_path, _site(A), site, "S1", monkeypatch)  # même semaine : repris
+    assert b.modifiees == 1
+    assert [r["statut"] for r in wh.select("ops.pipeline_runs")] == ["ECHEC", "SUCCES"]
+
+
+def test_titre_modifie_relance_le_rattachement(tmp_path, monkeypatch):
+    wh = InMemoryWarehouse()
+    _corpus(wh)
+    site = SiteFactice({"https://a.fr/essai": _page("article L. 1221-19")})
+    _crawler(wh, tmp_path, _site(A), site, "S1", monkeypatch)
+    site.pages["https://a.fr/essai"] = site.pages["https://a.fr/essai"].replace(
+        b"<title>T</title>", b"<title>Nouveau titre</title>"
+    )
+    b = _crawler(wh, tmp_path, _site(A), site, "S2", monkeypatch)
+    assert b.modifiees == 1
+    (page,) = TenantScope(wh, A).select("client.client_page")
+    assert page["titre"] == "Nouveau titre"

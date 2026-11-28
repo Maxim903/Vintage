@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-import gzip
 import urllib.parse
 import urllib.robotparser
+import zlib
 from dataclasses import dataclass
 
 from defusedxml.ElementTree import fromstring as xml_sur
 
-from vli.crawl.http import JETON_ROBOTS, Recuperateur
+from vli.crawl.http import JETON_ROBOTS, Recuperateur, hote_canonique
 
 NS = "{http://www.sitemaps.org/schemas/sitemap/0.9}"
 MAX_SITEMAPS = 50
@@ -44,8 +44,26 @@ def charger_robots(recup: Recuperateur, url_racine: str) -> Robots:
     return Robots.depuis_texte("User-agent: *\nDisallow: /")
 
 
+TAILLE_MAX_DECOMPRESSEE = 50 * 1024 * 1024  # la norme sitemaps fixe 50 Mo non compressés
+
+
+class SitemapInvalide(ValueError):
+    pass
+
+
+class SitemapIndisponible(RuntimeError):
+    """Un sitemap n'a pas pu être lu : le lot échoue pour être repris (pas de crawl partiel)."""
+
+
 def _decompresser(contenu: bytes) -> bytes:
-    return gzip.decompress(contenu) if contenu[:2] == b"\x1f\x8b" else contenu
+    """Décompression bornée : une « bombe » gzip ne peut pas épuiser la mémoire du job."""
+    if contenu[:2] != b"\x1f\x8b":
+        return contenu
+    d = zlib.decompressobj(16 + zlib.MAX_WBITS)
+    sortie = d.decompress(contenu, TAILLE_MAX_DECOMPRESSEE + 1)
+    if len(sortie) > TAILLE_MAX_DECOMPRESSEE or d.unconsumed_tail:
+        raise SitemapInvalide("Sitemap décompressé au-delà de 50 Mo")
+    return sortie
 
 
 def lire_sitemap(contenu: bytes) -> tuple[list[str], list[str]]:
@@ -63,8 +81,8 @@ def lire_sitemap(contenu: bytes) -> tuple[list[str], list[str]]:
 
 
 def meme_site(url: str, url_racine: str) -> bool:
-    h1 = (urllib.parse.urlsplit(url).hostname or "").removeprefix("www.")
-    h2 = (urllib.parse.urlsplit(url_racine).hostname or "").removeprefix("www.")
+    h1 = hote_canonique(urllib.parse.urlsplit(url).hostname)
+    h2 = hote_canonique(urllib.parse.urlsplit(url_racine).hostname)
     return bool(h1) and h1 == h2 and urllib.parse.urlsplit(url).scheme in ("http", "https")
 
 
@@ -82,7 +100,7 @@ def urls_du_site(
         vus_sitemaps.add(sm)
         r = recup.get(sm)
         if r.statut != 200:
-            continue
+            raise SitemapIndisponible(f"{sm} : HTTP {r.statut}")
         urls, sous = lire_sitemap(r.contenu)
         a_lire.extend(sous)
         for u in urls:
