@@ -17,11 +17,14 @@ const schema = z.object({
   SECRET_COOKIE: z.string().min(32).optional(),
 });
 
+/** Secret ou réglage pas encore renseigné : la fonctionnalité concernée est indisponible. */
+export class ConfigurationManquante extends Error {}
+
 /** Valeur obligatoire pour une fonctionnalité donnée (erreur explicite si absente). */
 export function exiger<K extends keyof z.infer<typeof schema>>(cle: K): NonNullable<z.infer<typeof schema>[K]> {
   const v = envServeur()[cle];
   if (v === undefined || v === null || v === "") {
-    throw new Error(`Configuration manquante : ${String(cle)}`);
+    throw new ConfigurationManquante(`Configuration manquante : ${String(cle)}`);
   }
   return v as NonNullable<z.infer<typeof schema>[K]>;
 }
