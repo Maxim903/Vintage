@@ -1,18 +1,33 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
+import { redirect, unstable_rethrow } from "next/navigation";
 import { z } from "zod";
 import { UUID } from "@/lib/facturation";
 import { validerSite } from "@/lib/sites";
 import { modeDemo } from "@/lib/server/demo";
-import { envServeur, exiger } from "@/lib/server/env";
+import { ConfigurationManquante, envServeur, exiger } from "@/lib/server/env";
 import { stripe } from "@/lib/server/stripe";
 import { supabaseServeur } from "@/lib/server/supabase";
 import { supabaseService } from "@/lib/server/supabase-service";
 import { tenantCourant } from "@/lib/server/tenant";
 
 export type EtatFormulaire = { erreur?: string; ok?: string };
+
+/**
+ * Exécute une action qui dépend d'un service externe (Stripe, clé Supabase de service,
+ * Google) : en cas de configuration manquante ou d'erreur, retour sur l'écran « Compte »
+ * avec un message, au lieu d'une page d'erreur.
+ */
+async function avecRepli(action: () => Promise<void>): Promise<void> {
+  try {
+    await action();
+  } catch (e) {
+    unstable_rethrow(e); // les redirections de Next.js ne sont pas des erreurs
+    console.error(e);
+    redirect(e instanceof ConfigurationManquante ? "/compte?service=indisponible" : "/compte?service=erreur");
+  }
+}
 
 async function contexte() {
   const ctx = await tenantCourant();
@@ -56,117 +71,123 @@ export async function supprimerSite(form: FormData): Promise<void> {
 
 /** Abonnement d'un site : session Stripe Checkout créée côté serveur. */
 export async function demarrerAbonnement(form: FormData): Promise<void> {
-  const ctx = await contexte();
-  const siteId = z.string().regex(UUID).parse(form.get("site_id"));
-  if (modeDemo()) redirect("/compte?abonnement=demo");
-  const sb = await supabaseServeur();
-  // Le site doit appartenir au tenant (lecture soumise à la RLS).
-  const { data: site } = await sb
-    .from("sites")
-    .select("id, url_racine")
-    .eq("id", siteId)
-    .eq("tenant_id", ctx.tenantId)
-    .single();
-  if (!site) throw new Error("Site introuvable");
+  return avecRepli(async () => {
+    const ctx = await contexte();
+    const siteId = z.string().regex(UUID).parse(form.get("site_id"));
+    if (modeDemo()) redirect("/compte?abonnement=demo");
+    const sb = await supabaseServeur();
+    // Le site doit appartenir au tenant (lecture soumise à la RLS).
+    const { data: site } = await sb
+      .from("sites")
+      .select("id, url_racine")
+      .eq("id", siteId)
+      .eq("tenant_id", ctx.tenantId)
+      .single();
+    if (!site) throw new Error("Site introuvable");
 
-  const service = supabaseService();
-  // Un site déjà abonné ne peut pas ouvrir un second paiement (onglet ancien, double clic
-  // après la fenêtre d'idempotence…) : sinon double facturation.
-  const { data: actifs } = await service
-    .from("abonnements")
-    .select("stripe_subscription_id")
-    .eq("tenant_id", ctx.tenantId)
-    .eq("site_id", site.id)
-    .in("statut", ["active", "trialing", "past_due"]);
-  if (actifs && actifs.length > 0) redirect("/compte?abonnement=deja");
+    const service = supabaseService();
+    // Un site déjà abonné ne peut pas ouvrir un second paiement (onglet ancien, double clic
+    // après la fenêtre d'idempotence…) : sinon double facturation.
+    const { data: actifs } = await service
+      .from("abonnements")
+      .select("stripe_subscription_id")
+      .eq("tenant_id", ctx.tenantId)
+      .eq("site_id", site.id)
+      .in("statut", ["active", "trialing", "past_due"]);
+    if (actifs && actifs.length > 0) redirect("/compte?abonnement=deja");
 
-  const { data: client } = await service
-    .from("clients_stripe")
-    .select("stripe_customer_id")
-    .eq("tenant_id", ctx.tenantId)
-    .maybeSingle();
-  // Un abonnement en cours de création chez Stripe (pas encore notifié) : on vérifie aussi
-  // directement chez Stripe avant d'ouvrir une nouvelle session.
-  if (client?.stripe_customer_id) {
-    const enCours = await stripe().subscriptions.list({
-      customer: client.stripe_customer_id,
-      status: "all",
-      limit: 100,
-    });
-    const doublon = enCours.data.some(
-      (a) =>
-        a.metadata?.site_id === site.id &&
-        ["active", "trialing", "past_due", "incomplete"].includes(a.status),
+    const { data: client } = await service
+      .from("clients_stripe")
+      .select("stripe_customer_id")
+      .eq("tenant_id", ctx.tenantId)
+      .maybeSingle();
+    // Un abonnement en cours de création chez Stripe (pas encore notifié) : on vérifie aussi
+    // directement chez Stripe avant d'ouvrir une nouvelle session.
+    if (client?.stripe_customer_id) {
+      const enCours = await stripe().subscriptions.list({
+        customer: client.stripe_customer_id,
+        status: "all",
+        limit: 100,
+      });
+      const doublon = enCours.data.some(
+        (a) =>
+          a.metadata?.site_id === site.id &&
+          ["active", "trialing", "past_due", "incomplete"].includes(a.status),
+      );
+      if (doublon) redirect("/compte?abonnement=deja");
+    }
+
+    const base = exiger("URL_APP");
+    const session = await stripe().checkout.sessions.create(
+      {
+        mode: "subscription",
+        line_items: [{ price: exiger("STRIPE_PRIX_VEILLE"), quantity: 1 }],
+        customer: client?.stripe_customer_id ?? undefined,
+        client_reference_id: ctx.tenantId,
+        metadata: { tenant_id: ctx.tenantId },
+        subscription_data: { metadata: { tenant_id: ctx.tenantId, site_id: site.id } },
+        success_url: `${base}/compte?abonnement=ok`,
+        cancel_url: `${base}/compte?abonnement=annule`,
+        locale: "fr",
+      },
+      // Un double clic ne crée pas deux sessions.
+      { idempotencyKey: `checkout:${ctx.tenantId}:${site.id}:${new Date().toISOString().slice(0, 16)}` },
     );
-    if (doublon) redirect("/compte?abonnement=deja");
-  }
-
-  const base = exiger("URL_APP");
-  const session = await stripe().checkout.sessions.create(
-    {
-      mode: "subscription",
-      line_items: [{ price: exiger("STRIPE_PRIX_VEILLE"), quantity: 1 }],
-      customer: client?.stripe_customer_id ?? undefined,
-      client_reference_id: ctx.tenantId,
-      metadata: { tenant_id: ctx.tenantId },
-      subscription_data: { metadata: { tenant_id: ctx.tenantId, site_id: site.id } },
-      success_url: `${base}/compte?abonnement=ok`,
-      cancel_url: `${base}/compte?abonnement=annule`,
-      locale: "fr",
-    },
-    // Un double clic ne crée pas deux sessions.
-    { idempotencyKey: `checkout:${ctx.tenantId}:${site.id}:${new Date().toISOString().slice(0, 16)}` },
-  );
-  if (!session.url) throw new Error("Session de paiement indisponible");
-  redirect(session.url);
+    if (!session.url) throw new Error("Session de paiement indisponible");
+    redirect(session.url);
+  });
 }
 
 /** Portail client Stripe : factures, moyen de paiement, résiliation. */
 export async function ouvrirPortail(): Promise<void> {
-  const ctx = await contexte();
-  if (ctx.role !== "proprietaire") throw new Error("Réservé au propriétaire du compte");
-  if (modeDemo()) redirect("/compte?portail=demo");
-  const { data: client } = await supabaseService()
-    .from("clients_stripe")
-    .select("stripe_customer_id")
-    .eq("tenant_id", ctx.tenantId)
-    .maybeSingle();
-  if (!client) redirect("/compte?portail=aucun");
-  const portail = await stripe().billingPortal.sessions.create({
-    customer: client.stripe_customer_id,
-    return_url: `${envServeur().URL_APP ?? ""}/compte`,
-    locale: "fr",
+  return avecRepli(async () => {
+    const ctx = await contexte();
+    if (ctx.role !== "proprietaire") throw new Error("Réservé au propriétaire du compte");
+    if (modeDemo()) redirect("/compte?portail=demo");
+    const { data: client } = await supabaseService()
+      .from("clients_stripe")
+      .select("stripe_customer_id")
+      .eq("tenant_id", ctx.tenantId)
+      .maybeSingle();
+    if (!client) redirect("/compte?portail=aucun");
+    const portail = await stripe().billingPortal.sessions.create({
+      customer: client.stripe_customer_id,
+      return_url: `${envServeur().URL_APP ?? ""}/compte`,
+      locale: "fr",
+    });
+    redirect(portail.url);
   });
-  redirect(portail.url);
 }
 
 /** Révocation Search Console : jeton révoqué chez Google, secret supprimé, connexion close. */
 export async function revoquerSearchConsole(form: FormData): Promise<void> {
-  const ctx = await contexte();
-  if (ctx.role !== "proprietaire") throw new Error("Réservé au propriétaire du compte");
-  const id = z.string().regex(UUID).parse(form.get("connexion_id"));
-  if (modeDemo()) redirect("/compte?gsc=revoque");
-  const { lireJeton, supprimerJeton } = await import("@/lib/server/coffre-jetons");
-  const { revoquerChezGoogle } = await import("@/lib/server/google-oauth");
-  const service = supabaseService();
-  const { data: c } = await service
-    .from("connexions_search_console")
-    .select("id, secret_ref, revoque_le")
-    .eq("id", id)
-    .eq("tenant_id", ctx.tenantId) // jamais la connexion d'un autre client
-    .maybeSingle();
-  if (!c || c.revoque_le) redirect("/compte");
-  try {
-    await revoquerChezGoogle(await lireJeton(c.secret_ref, c.id));
-  } finally {
-    // Même si Google ne répond pas, le jeton est détruit de notre côté.
-    await supprimerJeton(c.secret_ref).catch(() => undefined);
-    await service
+  return avecRepli(async () => {
+    const ctx = await contexte();
+    if (ctx.role !== "proprietaire") throw new Error("Réservé au propriétaire du compte");
+    const id = z.string().regex(UUID).parse(form.get("connexion_id"));
+    if (modeDemo()) redirect("/compte?gsc=revoque");
+    const { lireJeton, supprimerJeton } = await import("@/lib/server/coffre-jetons");
+    const { revoquerChezGoogle } = await import("@/lib/server/google-oauth");
+    const service = supabaseService();
+    const { data: c } = await service
       .from("connexions_search_console")
-      .update({ revoque_le: new Date().toISOString(), secret_ref: "revoque" })
-      .eq("id", c.id)
-      .eq("tenant_id", ctx.tenantId);
-  }
-  revalidatePath("/compte");
-  redirect("/compte?gsc=revoque");
+      .select("id, secret_ref, revoque_le")
+      .eq("id", id)
+      .eq("tenant_id", ctx.tenantId) // jamais la connexion d'un autre client
+      .maybeSingle();
+    if (!c || c.revoque_le) redirect("/compte");
+    try {
+      await revoquerChezGoogle(await lireJeton(c.secret_ref, c.id));
+    } finally {
+      // Même si Google ne répond pas, le jeton est détruit de notre côté.
+      await supprimerJeton(c.secret_ref).catch(() => undefined);
+      await service
+        .from("connexions_search_console")
+        .update({ revoque_le: new Date().toISOString(), secret_ref: "revoque" })
+        .eq("id", c.id)
+        .eq("tenant_id", ctx.tenantId);
+    }
+    revalidatePath("/compte");
+    redirect("/compte?gsc=revoque");
+  });
 }

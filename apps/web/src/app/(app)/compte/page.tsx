@@ -50,11 +50,11 @@ async function charger(tenantId: string): Promise<DonneesCompte> {
 export default async function Compte({
   searchParams,
 }: {
-  searchParams: Promise<{ abonnement?: string; gsc?: string }>;
+  searchParams: Promise<{ abonnement?: string; gsc?: string; service?: string; portail?: string }>;
 }) {
   const ctx = await tenantCourant();
   if (!ctx) redirect("/connexion");
-  const { abonnement, gsc } = await searchParams;
+  const { abonnement, gsc, service, portail } = await searchParams;
   const messageGsc = gsc ? MESSAGES_GSC[gsc] : undefined;
   let d: DonneesCompte;
   try {
@@ -67,6 +67,21 @@ export default async function Compte({
   return (
     <div className="space-y-8">
       <h1 className="text-2xl font-semibold">Compte</h1>
+      {service === "indisponible" && (
+        <p role="status" className="rounded bg-amber-50 p-3 text-amber-900">
+          Cette fonction n&apos;est pas encore activée sur cet environnement (configuration en cours).
+        </p>
+      )}
+      {portail === "aucun" && (
+        <p role="status" className="rounded bg-slate-100 p-3">
+          Aucun abonnement pour l&apos;instant : abonnez d&apos;abord un site ci-dessous.
+        </p>
+      )}
+      {service === "erreur" && (
+        <p role="alert" className="rounded bg-red-50 p-3 text-red-900">
+          Une erreur est survenue. Réessayez dans quelques instants.
+        </p>
+      )}
       {abonnement === "ok" && (
         <p role="status" className="rounded bg-green-50 p-3 text-green-900">
           Paiement confirmé. L&apos;abonnement apparaît ici dès que Stripe nous l&apos;a notifié.
