@@ -113,3 +113,40 @@ def test_dry_run_sans_ecriture():
     wh = InMemoryWarehouse()
     assert recuperer_trafic(wh, [_cx()], gsc, maintenant=MAINTENANT, dry_run=True).lignes == 1
     assert "client.client_trafic_page" not in wh.tables
+
+
+def _erreur_http(code, corps):
+    import io
+    import urllib.error
+
+    return urllib.error.HTTPError(
+        "https://oauth2.googleapis.com/token", code, "x", {}, io.BytesIO(corps)
+    )
+
+
+@pytest.mark.parametrize(
+    ("code", "corps", "perte_acces"),
+    [
+        (400, b'{"error": "invalid_grant"}', True),  # jeton révoqué par le client
+        (401, b'{"error": "invalid_client"}', False),  # client OAuth mal configuré
+        (400, b'{"error": "unauthorized_client"}', False),
+        (500, b"panne", False),
+    ],
+)
+def test_erreurs_oauth_distinguees(monkeypatch, code, corps, perte_acces):
+    from vli.trafic import google
+
+    monkeypatch.setattr(google, "lire_jeton", lambda *a: "jeton")
+
+    def post(*a, **k):
+        raise _erreur_http(code, corps)
+
+    monkeypatch.setattr(google, "_post", post)
+    client = google.ClientGoogleSearchConsole("id", "secret", "projects/p/cle")
+    if perte_acces:
+        with pytest.raises(AccesPerdu):
+            client.requete(_cx(), date(2026, 11, 1), date(2026, 11, 28), 0)
+    else:
+        with pytest.raises(Exception) as exc:
+            client.requete(_cx(), date(2026, 11, 1), date(2026, 11, 28), 0)
+        assert not isinstance(exc.value, AccesPerdu)

@@ -434,6 +434,23 @@ resource "google_artifact_registry_repository" "images" {
 # L'application les crée et les supprime ; le job de trafic les lit. Les droits sont
 # restreints par condition IAM aux seuls secrets « gsc- » (aucun accès aux autres secrets).
 # ---------------------------------------------------------------------------
+# Création de secret : Google la vérifie sur le PROJET (le secret n'existe pas encore), donc
+# une condition sur le nom du secret ne peut pas s'appliquer. Rôle personnalisé limité à la
+# seule permission de création ; lecture, ajout de version et suppression restent
+# conditionnés au préfixe « gsc- » (rôle ci-dessous).
+resource "google_project_iam_custom_role" "createur_secrets" {
+  project     = var.project_id
+  role_id     = "vliCreateurSecrets${title(var.environnement)}"
+  title       = "VLI - création de secrets (jetons Search Console)"
+  permissions = ["secretmanager.secrets.create"]
+}
+
+resource "google_project_iam_member" "gsc_app_creation" {
+  project = var.project_id
+  role    = google_project_iam_custom_role.createur_secrets.id
+  member  = "serviceAccount:${google_service_account.sa["app"].email}"
+}
+
 resource "google_project_iam_member" "gsc_app" {
   project = var.project_id
   role    = "roles/secretmanager.admin"
