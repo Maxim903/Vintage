@@ -175,3 +175,38 @@ def detecter(
             "",
         )
     return sorted(out.values(), key=lambda c: (c.article_id, c.type))
+
+
+_MOT_NORME = re.compile(r"\w+", re.UNICODE)
+
+
+def mots_normalises(texte: str) -> str:
+    """Suite de mots sans espaces ni ponctuation : « 1 er » et « 1er » sont identiques."""
+    return "".join(_MOT_NORME.findall(texte.casefold()))
+
+
+@dataclass(frozen=True)
+class CorrectionEnPlace:
+    version_id: str
+    article_id: str
+    num: str | None
+    diff_unifie: str
+
+
+def corrections_en_place(
+    etat: Mapping[str, VersionArticle], increment: Iterable[VersionArticle]
+) -> list[CorrectionEnPlace]:
+    """Versions déjà connues dont la rédaction change sans nouvel identifiant LEGI.
+
+    La DILA corrige parfois une version existante. Sur données réelles, ces corrections
+    sont typographiques (espaces, « 1 er » -> « 1er ») : elles ne déclenchent pas d'alerte
+    client, mais celles qui modifient les mots sont signalées pour revue humaine.
+    """
+    out = []
+    for v in increment:
+        ancien = etat.get(v.version_id)
+        if ancien is None or mots_normalises(ancien.texte) == mots_normalises(v.texte):
+            continue
+        _, unifie = differentiel(ancien.texte, v.texte)
+        out.append(CorrectionEnPlace(v.version_id, v.article_id, v.num, unifie))
+    return out
