@@ -13,6 +13,7 @@ gcp = [
     "google-cloud-bigquery>=3.25",
     "google-cloud-storage>=2.18",
     "google-cloud-secret-manager>=2.20",
+    "google-auth[requests]>=2.35",
 ]
 
 [dependency-groups]

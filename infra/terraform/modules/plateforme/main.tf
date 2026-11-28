@@ -162,7 +162,7 @@ resource "google_project_iam_member" "vertex_user" {
 locals {
   # Les valeurs sont saisies hors Terraform (console ou gcloud), jamais dans Git.
   secrets = {
-    "supabase-service-role-key"  = ["app", "sync", "ingestion"]
+    "supabase-service-role-key"  = ["app", "sync", "ingestion", "crawl"]
     "stripe-secret-key"          = ["app"]
     "stripe-webhook-secret"      = ["app"]
     "brevo-api-key"              = ["ingestion"]
@@ -228,8 +228,12 @@ locals {
   jobs_connus = {
     corpus  = { sa = "ingestion", args = ["corpus", "quotidien"], timeout = "3600s" }
     alertes = { sa = "ingestion", args = ["alertes", "generer"], timeout = "1800s" }
-    crawl   = { sa = "crawl", args = ["crawl", "hebdomadaire"], timeout = "21600s" }
-    sync    = { sa = "sync", args = ["sync", "statuts"], timeout = "600s" }
+    crawl = {
+      sa      = "crawl"
+      args    = concat(["crawl", "hebdomadaire"], var.llm_appels_payants ? ["--autoriser-appels-payants"] : [])
+      timeout = "21600s"
+    }
+    sync = { sa = "sync", args = ["sync", "statuts"], timeout = "600s" }
   }
   jobs = { for k, v in local.jobs_connus : k => v if contains(var.jobs_actifs, k) }
 }
@@ -263,6 +267,26 @@ resource "google_cloud_run_v2_job" "job" {
         env {
           name  = "VLI_BUCKET_BRUT"
           value = google_storage_bucket.brut.name
+        }
+        env {
+          name  = "SUPABASE_URL"
+          value = var.supabase_url
+        }
+        env {
+          name = "SUPABASE_SERVICE_ROLE_KEY"
+          value_source {
+            secret_key_ref {
+              secret  = google_secret_manager_secret.s["supabase-service-role-key"].secret_id
+              version = "latest"
+            }
+          }
+        }
+        dynamic "env" {
+          for_each = var.llm
+          content {
+            name  = env.key
+            value = env.value
+          }
         }
         resources {
           limits = { cpu = "1", memory = "2Gi" }

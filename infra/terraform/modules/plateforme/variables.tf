@@ -63,3 +63,24 @@ variable "jobs_actifs" {
     error_message = "Job inconnu dans jobs_actifs."
   }
 }
+
+variable "supabase_url" {
+  description = "URL du projet Supabase (région UE)."
+  type        = string
+}
+
+variable "llm" {
+  description = "Configuration du LLM (VLI_LLM_MODELE, VLI_LLM_REGION, VLI_LLM_PRIX_ENTREE_1M, VLI_LLM_PRIX_SORTIE_1M)."
+  type        = map(string)
+  default     = {}
+  validation {
+    condition     = startswith(lookup(var.llm, "VLI_LLM_REGION", "europe-west9"), "europe-")
+    error_message = "Le LLM doit être appelé dans une région de l'UE."
+  }
+}
+
+variable "llm_appels_payants" {
+  description = "Autorise les appels LLM payants dans les jobs planifiés (sinon : estimation seule)."
+  type        = bool
+  default     = false
+}

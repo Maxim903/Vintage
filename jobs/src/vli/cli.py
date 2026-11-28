@@ -53,6 +53,83 @@ def corpus_quotidien(args: argparse.Namespace) -> int:
     return 0
 
 
+def _llm(args: argparse.Namespace):  # type: ignore[no-untyped-def]
+    """Fournisseur LLM et garde-fou. Sans ``--autoriser-appels-payants``, le LLM ne
+    tourne qu'en estimation (dry-run) : aucun appel payant sans accord explicite."""
+    from vli.costs import Budget, PaidCallGuard
+    from vli.providers.vertex import VertexGeminiProvider
+
+    if args.sans_llm:
+        return None, None
+    provider = VertexGeminiProvider.depuis_env(os.environ["VLI_PROJECT"])
+    payant = getattr(args, "autoriser_appels_payants", False) and not args.dry_run
+    if not payant:
+        journaliser(
+            "llm_estimation_seule",
+            "WARNING",
+            message="appels LLM estimés seulement (--autoriser-appels-payants absent)",
+        )
+    guard = PaidCallGuard(
+        _entrepot_partage(),
+        Budget(plafond_lot_eur=float(os.environ.get("VLI_BUDGET_LOT_EUR", "5"))),
+        lot_id=f"{args.domaine}-{args.action}",
+        dry_run=not payant,
+    )
+    return guard, provider
+
+
+_ENTREPOT: Warehouse | None = None
+
+
+def _entrepot_partage() -> Warehouse:
+    global _ENTREPOT
+    _ENTREPOT = _ENTREPOT or _entrepot()
+    return _ENTREPOT
+
+
+def notions_extraire(args: argparse.Namespace) -> int:
+    from vli.rattachement.notions import extraire_notions
+
+    guard, provider = _llm(args)
+    if guard is None or provider is None:
+        return 0
+    bilan = extraire_notions(_entrepot_partage(), guard, provider, limite=args.limite)
+    journaliser(
+        "notions_extraites",
+        a_traiter=bilan.articles_a_traiter,
+        traites=bilan.articles_traites,
+        en_revue=bilan.en_revue,
+        estimation=guard.rapport.resume() if guard.dry_run else None,
+    )
+    return 0
+
+
+def crawl_hebdomadaire(args: argparse.Namespace) -> int:
+    from vli.crawl.job import crawler_site
+    from vli.rattachement.pages import charger_referentiel
+    from vli.sites import DepotSitesSupabase
+
+    wh = _entrepot_partage()
+    guard, provider = _llm(args)
+    ref = charger_referentiel(wh)
+    sites = DepotSitesSupabase.depuis_env().sites_actifs()
+    if args.site:
+        sites = [s for s in sites if s.id == args.site]
+    echecs = 0
+    for site in sites:
+        if guard is not None:
+            guard.budget.plafond_tenant_mois_eur = site.budget_llm_eur_mois
+        try:
+            crawler_site(
+                wh, _stockage(), site, ref, guard=guard, provider=provider, dry_run=args.dry_run
+            )
+        except Exception:  # noqa: BLE001 (un site en échec n'arrête pas les autres ; tracé)
+            echecs += 1
+    if guard is not None and guard.dry_run:
+        journaliser("estimation_llm", resume=guard.rapport.resume())
+    return 1 if echecs else 0
+
+
 def main(argv: list[str] | None = None) -> int:
     # --dry-run est accepté avant ou après la commande : `vli --dry-run corpus quotidien`
     # comme `vli corpus quotidien --dry-run`.
@@ -67,6 +144,22 @@ def main(argv: list[str] | None = None) -> int:
     sous = parser.add_subparsers(dest="domaine", required=True)
     corpus = sous.add_parser("corpus").add_subparsers(dest="action", required=True)
     corpus.add_parser("quotidien", parents=[commun]).set_defaults(fn=corpus_quotidien)
+
+    llm = argparse.ArgumentParser(add_help=False)
+    llm.add_argument("--sans-llm", action="store_true", help="citations explicites seulement")
+    llm.add_argument(
+        "--autoriser-appels-payants",
+        action="store_true",
+        help="sans ce drapeau, les appels LLM sont seulement estimés",
+    )
+    notions = sous.add_parser("notions").add_subparsers(dest="action", required=True)
+    p = notions.add_parser("extraire", parents=[commun, llm])
+    p.add_argument("--limite", type=int, default=None)
+    p.set_defaults(fn=notions_extraire)
+    crawl = sous.add_parser("crawl").add_subparsers(dest="action", required=True)
+    p = crawl.add_parser("hebdomadaire", parents=[commun, llm])
+    p.add_argument("--site", default=None, help="identifiant d'un seul site")
+    p.set_defaults(fn=crawl_hebdomadaire)
     args = parser.parse_args(argv)
     args.dry_run = getattr(args, "dry_run", False)
     return int(args.fn(args))
