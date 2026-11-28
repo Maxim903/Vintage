@@ -18,7 +18,7 @@ Cible prioritaire : éditeurs et legaltechs ayant plus de 300 pages juridiques (
 - Phase 1 — Fondations et tranche verticale P1 : BigQuery, Supabase Auth + RLS, Stripe, CI/CD, corpus versionné quotidien, diff, crawl d'un site, première alerte. Passage : démonstration P1 de bout en bout sur un site client.
 - Phase 2 — P1 en production : Search Console, priorisation par trafic, e-mails d'alerte, jeu de test annoté, précision des alertes mesurée. Passage : précision des alertes ≥ 85 % et premiers abonnés payants.
 
-Corpus : **Code du travail (LEGITEXT000006072050), Livre I**, France, langue `fr`. Pas de Neo4j (§13) : le graphe se calcule dans BigQuery.
+Corpus : **Code du travail (LEGITEXT000006072050), Première partie « Les relations individuelles de travail »** (articles L1xxx, R1xxx, D1xxx ; décision P1 dans `docs/decisions.md`), France, langue `fr`. Pas de Neo4j (§13) : le graphe se calcule dans BigQuery.
 
 ## 2. Vocabulaire
 

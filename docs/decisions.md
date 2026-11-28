@@ -6,6 +6,7 @@ Chaque décision porte un statut : **Validée** (tranchée par le porteur du pro
 |---|---|---|---|---|
 | T1 | Fournisseur LLM | Vertex AI en région UE, derrière l'interface `LlmProvider` (changement de fournisseur possible sans toucher au métier) | Validée | 2026-11-28 |
 | T2 | Source du corpus | Base LEGI de la DILA (archive complète puis incréments quotidiens, Licence Ouverte) ; API Légifrance (PISTE) éventuellement en contrôle ponctuel | Validée | 2026-11-28 |
+| P1 | Périmètre du corpus | Code du travail, toute la Première partie « Les relations individuelles de travail » (L1xxx, R1xxx, D1xxx). Le dossier dit « Livre I », mais chacune des huit parties du code a son propre Livre Ier : la Première partie couvre le contrat de travail, la période d'essai, le licenciement et les prud'hommes | Validée | 2026-11-28 |
 | T3 | Rattachement page → article | Citations explicites (L./R./D.) complétées par un LLM | Validée (cahier des charges) | 2026-11-28 |
 | T6 | Orchestration | Cloud Run Jobs + Cloud Scheduler | Validée (cahier des charges) | 2026-11-28 |
 | T8 | Graphe | Calculé dans BigQuery, pas de Neo4j | Validée (cahier des charges) | 2026-11-28 |

@@ -12,6 +12,7 @@ import hashlib
 import json
 from dataclasses import dataclass, field
 from datetime import date
+from pathlib import Path
 from typing import Any, Protocol
 
 
@@ -96,4 +97,6 @@ class CorpusSource(Protocol):
 
     def list_increments(self, depuis: date | None) -> list[CorpusIncrement]: ...
 
-    def fetch(self, increment: CorpusIncrement) -> bytes: ...
+    def telecharger(self, increment: CorpusIncrement, destination: Path) -> Path:
+        """Télécharge la livraison dans ``destination`` (flux, sans tout charger en mémoire)."""
+        ...

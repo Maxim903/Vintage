@@ -57,6 +57,9 @@ def pipeline_run(
     try:
         yield ctx
     except Exception as exc:
+        from vli.journal import journaliser
+
+        journaliser("lot_echec", "ERROR", job=job, lot_id=lot_id, erreur=repr(exc)[:500])
         wh.insert_rows(
             PIPELINE_RUNS,
             [_ligne(ctx, debut, "ECHEC", erreur="".join(traceback.format_exception(exc))[-4000:])],
