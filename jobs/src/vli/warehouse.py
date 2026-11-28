@@ -101,19 +101,18 @@ class InMemoryWarehouse:
         self, table: str, rows: Iterable[Row], key: tuple[str, ...], *, tenant_id: str | None = None
     ) -> int:
         _enforce_tenant(table, rows, tenant_id)
-        data = self.tables.setdefault(table, [])
-        n = 0
+        nouvelles: dict[tuple[Any, ...], Row] = {}
         for row in rows:
             row = dict(row)
             if tenant_id is not None:
                 if row.get("tenant_id") not in (None, tenant_id):
                     raise TenantIsolationError("Ligne d'un autre tenant refusée")
                 row["tenant_id"] = tenant_id
-            k = tuple(row.get(c) for c in key)
-            data[:] = [r for r in data if tuple(r.get(c) for c in key) != k]
-            data.append(row)
-            n += 1
-        return n
+            nouvelles[tuple(row.get(c) for c in key)] = row  # dernière valeur gagnante
+        data = self.tables.setdefault(table, [])
+        data[:] = [r for r in data if tuple(r.get(c) for c in key) not in nouvelles]
+        data.extend(nouvelles.values())
+        return len(nouvelles)
 
     def delete_tenant(self, tenant_id: str) -> int:
         """Suppression RGPD : efface toutes les lignes d'un tenant du dataset client."""

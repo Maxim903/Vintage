@@ -56,6 +56,12 @@ class DepotSitesSupabase:
             par_tenant.setdefault(str(r["tenant_id"]), []).append(str(r["email"]))
         return par_tenant
 
+    def connexions_search_console(self) -> list[dict[str, object]]:
+        return self._get(
+            "/rest/v1/connexions_search_console?revoque_le=is.null"
+            "&select=id,tenant_id,site_id,propriete_gsc,secret_ref"
+        )
+
     def statuts_alertes(self) -> list[dict[str, object]]:
         return self._get("/rest/v1/alertes_statut?select=tenant_id,alerte_id,statut,maj_le")
 
