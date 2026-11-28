@@ -1,0 +1,360 @@
+locals {
+  datasets = ["raw", "staging", "marts", "client", "ops"]
+
+  schemas = {
+    for f in fileset(var.schemas_dir, "*/*.json") :
+    "${dirname(f)}.${trimsuffix(basename(f), ".json")}" => merge(
+      jsondecode(file("${var.schemas_dir}/${f}")),
+      { dataset = dirname(f), table = trimsuffix(basename(f), ".json") }
+    )
+  }
+
+  labels = { application = "vli", environnement = var.environnement }
+
+  apis = [
+    "bigquery.googleapis.com",
+    "storage.googleapis.com",
+    "run.googleapis.com",
+    "cloudscheduler.googleapis.com",
+    "secretmanager.googleapis.com",
+    "cloudkms.googleapis.com",
+    "artifactregistry.googleapis.com",
+    "aiplatform.googleapis.com",
+    "monitoring.googleapis.com",
+    "logging.googleapis.com",
+    "iam.googleapis.com",
+  ]
+
+  # Comptes de service distincts (§14.2).
+  comptes = {
+    ingestion = "Jobs d'ingestion du corpus et de calcul des alertes"
+    app       = "Application Next.js : lecture seule des agrégats"
+    crawl     = "Crawl des sites clients et rattachement"
+    sync      = "Synchronisation Supabase <-> BigQuery et Search Console"
+    scheduler = "Déclenchement des Cloud Run Jobs"
+  }
+}
+
+resource "google_project_service" "apis" {
+  for_each           = toset(local.apis)
+  project            = var.project_id
+  service            = each.value
+  disable_on_destroy = false
+}
+
+resource "google_service_account" "sa" {
+  for_each     = local.comptes
+  project      = var.project_id
+  account_id   = "vli-${each.key}-${var.environnement}"
+  display_name = each.value
+}
+
+# ---------------------------------------------------------------------------
+# Stockage brut immuable (GCS, UE)
+# ---------------------------------------------------------------------------
+resource "google_storage_bucket" "brut" {
+  project                     = var.project_id
+  name                        = "${var.project_id}-vli-brut"
+  location                    = var.region
+  uniform_bucket_level_access = true
+  public_access_prevention    = "enforced"
+  labels                      = local.labels
+
+  versioning {
+    enabled = true
+  }
+
+  retention_policy {
+    retention_period = var.retention_brut_jours * 86400
+  }
+}
+
+resource "google_storage_bucket_iam_member" "brut_ecriture" {
+  for_each = toset(["ingestion", "crawl"])
+  bucket   = google_storage_bucket.brut.name
+  role     = "roles/storage.objectCreator"
+  member   = "serviceAccount:${google_service_account.sa[each.key].email}"
+}
+
+resource "google_storage_bucket_iam_member" "brut_lecture" {
+  for_each = toset(["ingestion", "crawl"])
+  bucket   = google_storage_bucket.brut.name
+  role     = "roles/storage.objectViewer"
+  member   = "serviceAccount:${google_service_account.sa[each.key].email}"
+}
+
+# ---------------------------------------------------------------------------
+# BigQuery (europe-west9)
+# ---------------------------------------------------------------------------
+resource "google_bigquery_dataset" "ds" {
+  for_each                   = toset(local.datasets)
+  project                    = var.project_id
+  dataset_id                 = each.value
+  location                   = var.region
+  labels                     = local.labels
+  delete_contents_on_destroy = false
+  depends_on                 = [google_project_service.apis]
+}
+
+resource "google_bigquery_table" "t" {
+  for_each            = local.schemas
+  project             = var.project_id
+  dataset_id          = google_bigquery_dataset.ds[each.value.dataset].dataset_id
+  table_id            = each.value.table
+  description         = each.value.description
+  schema              = jsonencode(each.value.fields)
+  clustering          = lookup(each.value, "clustering", null)
+  deletion_protection = var.environnement == "prod"
+  labels              = local.labels
+
+  dynamic "time_partitioning" {
+    for_each = contains(keys(each.value), "partition") ? [each.value.partition] : []
+    content {
+      type  = "DAY"
+      field = time_partitioning.value
+    }
+  }
+}
+
+locals {
+  # Droits BigQuery par compte de service et par dataset (moindre privilège).
+  droits_bq = {
+    "ingestion-raw-editor"     = { sa = "ingestion", ds = "raw", role = "roles/bigquery.dataEditor" }
+    "ingestion-staging-editor" = { sa = "ingestion", ds = "staging", role = "roles/bigquery.dataEditor" }
+    "ingestion-marts-editor"   = { sa = "ingestion", ds = "marts", role = "roles/bigquery.dataEditor" }
+    "ingestion-client-editor"  = { sa = "ingestion", ds = "client", role = "roles/bigquery.dataEditor" }
+    "ingestion-ops-editor"     = { sa = "ingestion", ds = "ops", role = "roles/bigquery.dataEditor" }
+    "crawl-client-editor"      = { sa = "crawl", ds = "client", role = "roles/bigquery.dataEditor" }
+    "crawl-marts-viewer"       = { sa = "crawl", ds = "marts", role = "roles/bigquery.dataViewer" }
+    "crawl-ops-editor"         = { sa = "crawl", ds = "ops", role = "roles/bigquery.dataEditor" }
+    "sync-client-editor"       = { sa = "sync", ds = "client", role = "roles/bigquery.dataEditor" }
+    "sync-ops-editor"          = { sa = "sync", ds = "ops", role = "roles/bigquery.dataEditor" }
+    "app-marts-viewer"         = { sa = "app", ds = "marts", role = "roles/bigquery.dataViewer" }
+    "app-client-viewer"        = { sa = "app", ds = "client", role = "roles/bigquery.dataViewer" }
+  }
+}
+
+resource "google_bigquery_dataset_iam_member" "droits" {
+  for_each   = local.droits_bq
+  project    = var.project_id
+  dataset_id = google_bigquery_dataset.ds[each.value.ds].dataset_id
+  role       = each.value.role
+  member     = "serviceAccount:${google_service_account.sa[each.value.sa].email}"
+}
+
+resource "google_project_iam_member" "bq_job_user" {
+  for_each = toset(["ingestion", "crawl", "sync", "app"])
+  project  = var.project_id
+  role     = "roles/bigquery.jobUser"
+  member   = "serviceAccount:${google_service_account.sa[each.key].email}"
+}
+
+resource "google_project_iam_member" "vertex_user" {
+  for_each = toset(["ingestion", "crawl"])
+  project  = var.project_id
+  role     = "roles/aiplatform.user"
+  member   = "serviceAccount:${google_service_account.sa[each.key].email}"
+}
+
+# ---------------------------------------------------------------------------
+# Secrets et chiffrement des jetons OAuth
+# ---------------------------------------------------------------------------
+locals {
+  # Les valeurs sont saisies hors Terraform (console ou gcloud), jamais dans Git.
+  secrets = {
+    "supabase-service-role-key"  = ["app", "sync", "ingestion"]
+    "stripe-secret-key"          = ["app"]
+    "stripe-webhook-secret"      = ["app"]
+    "brevo-api-key"              = ["ingestion"]
+    "google-oauth-client-secret" = ["app", "sync"]
+  }
+  acces_secrets = merge([
+    for s, comptes in local.secrets : { for c in comptes : "${s}-${c}" => { secret = s, sa = c } }
+  ]...)
+}
+
+resource "google_secret_manager_secret" "s" {
+  for_each  = local.secrets
+  project   = var.project_id
+  secret_id = each.key
+  labels    = local.labels
+  replication {
+    user_managed {
+      replicas {
+        location = var.region
+      }
+    }
+  }
+  depends_on = [google_project_service.apis]
+}
+
+resource "google_secret_manager_secret_iam_member" "acces" {
+  for_each  = local.acces_secrets
+  project   = var.project_id
+  secret_id = google_secret_manager_secret.s[each.value.secret].secret_id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.sa[each.value.sa].email}"
+}
+
+resource "google_kms_key_ring" "jetons" {
+  project    = var.project_id
+  name       = "vli-jetons-${var.environnement}"
+  location   = var.region
+  depends_on = [google_project_service.apis]
+}
+
+resource "google_kms_crypto_key" "jetons_oauth" {
+  name            = "jetons-oauth"
+  key_ring        = google_kms_key_ring.jetons.id
+  rotation_period = "7776000s" # 90 jours
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+resource "google_kms_crypto_key_iam_member" "jetons" {
+  for_each      = toset(["app", "sync"])
+  crypto_key_id = google_kms_crypto_key.jetons_oauth.id
+  role          = "roles/cloudkms.cryptoKeyEncrypterDecrypter"
+  member        = "serviceAccount:${google_service_account.sa[each.key].email}"
+}
+
+# ---------------------------------------------------------------------------
+# Cloud Run Jobs + Cloud Scheduler
+# ---------------------------------------------------------------------------
+locals {
+  jobs = {
+    corpus  = { sa = "ingestion", args = ["corpus", "quotidien"], timeout = "3600s" }
+    alertes = { sa = "ingestion", args = ["alertes", "generer"], timeout = "1800s" }
+    crawl   = { sa = "crawl", args = ["crawl", "hebdomadaire"], timeout = "21600s" }
+    sync    = { sa = "sync", args = ["sync", "statuts"], timeout = "600s" }
+  }
+}
+
+resource "google_cloud_run_v2_job" "job" {
+  for_each            = local.jobs
+  project             = var.project_id
+  name                = "vli-${each.key}"
+  location            = var.region
+  deletion_protection = var.environnement == "prod"
+  labels              = local.labels
+
+  template {
+    task_count = 1
+    template {
+      service_account = google_service_account.sa[each.value.sa].email
+      timeout         = each.value.timeout
+      max_retries     = 1
+      containers {
+        image   = var.image_jobs
+        command = ["vli"]
+        args    = each.value.args
+        env {
+          name  = "VLI_ENV"
+          value = var.environnement
+        }
+        env {
+          name  = "VLI_PROJECT"
+          value = var.project_id
+        }
+        env {
+          name  = "VLI_BUCKET_BRUT"
+          value = google_storage_bucket.brut.name
+        }
+        resources {
+          limits = { cpu = "1", memory = "2Gi" }
+        }
+      }
+    }
+  }
+  depends_on = [google_project_service.apis]
+}
+
+resource "google_cloud_run_v2_job_iam_member" "invocation" {
+  for_each = local.jobs
+  project  = var.project_id
+  location = var.region
+  name     = google_cloud_run_v2_job.job[each.key].name
+  role     = "roles/run.invoker"
+  member   = "serviceAccount:${google_service_account.sa["scheduler"].email}"
+}
+
+resource "google_cloud_scheduler_job" "declencheur" {
+  for_each  = local.jobs
+  project   = var.project_id
+  region    = var.region
+  name      = "vli-${each.key}"
+  schedule  = var.planification[each.key]
+  time_zone = "Europe/Paris"
+
+  http_target {
+    http_method = "POST"
+    uri         = "https://run.googleapis.com/v2/projects/${var.project_id}/locations/${var.region}/jobs/${google_cloud_run_v2_job.job[each.key].name}:run"
+    oauth_token {
+      service_account_email = google_service_account.sa["scheduler"].email
+    }
+  }
+}
+
+# ---------------------------------------------------------------------------
+# Observabilité : échec de lot et retard de détection > 48 h
+# ---------------------------------------------------------------------------
+resource "google_monitoring_notification_channel" "ops" {
+  project      = var.project_id
+  display_name = "Ops VLI ${var.environnement}"
+  type         = "email"
+  labels       = { email_address = var.email_alertes_ops }
+}
+
+resource "google_logging_metric" "echec_lot" {
+  project = var.project_id
+  name    = "vli_echec_lot"
+  filter  = "resource.type=\"cloud_run_job\" AND jsonPayload.evenement=\"lot_echec\""
+  metric_descriptor {
+    metric_kind = "DELTA"
+    value_type  = "INT64"
+  }
+}
+
+resource "google_logging_metric" "retard_detection" {
+  project = var.project_id
+  name    = "vli_retard_detection"
+  filter  = "resource.type=\"cloud_run_job\" AND jsonPayload.evenement=\"retard_detection_48h\""
+  metric_descriptor {
+    metric_kind = "DELTA"
+    value_type  = "INT64"
+  }
+}
+
+resource "google_monitoring_alert_policy" "alertes" {
+  for_each = {
+    echec_lot        = google_logging_metric.echec_lot.name
+    retard_detection = google_logging_metric.retard_detection.name
+  }
+  project      = var.project_id
+  display_name = "VLI ${var.environnement} : ${each.key}"
+  combiner     = "OR"
+  conditions {
+    display_name = each.key
+    condition_threshold {
+      filter          = "metric.type=\"logging.googleapis.com/user/${each.value}\" AND resource.type=\"cloud_run_job\""
+      comparison      = "COMPARISON_GT"
+      threshold_value = 0
+      duration        = "0s"
+      aggregations {
+        alignment_period   = "300s"
+        per_series_aligner = "ALIGN_SUM"
+      }
+    }
+  }
+  notification_channels = [google_monitoring_notification_channel.ops.id]
+}
+
+resource "google_artifact_registry_repository" "images" {
+  project       = var.project_id
+  location      = var.region
+  repository_id = "vli"
+  format        = "DOCKER"
+  labels        = local.labels
+  depends_on    = [google_project_service.apis]
+}

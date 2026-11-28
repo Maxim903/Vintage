@@ -1,0 +1,15 @@
+output "bucket_brut" {
+  value = google_storage_bucket.brut.name
+}
+
+output "comptes_de_service" {
+  value = { for k, sa in google_service_account.sa : k => sa.email }
+}
+
+output "tables_bigquery" {
+  value = sort(keys(google_bigquery_table.t))
+}
+
+output "cle_kms_jetons_oauth" {
+  value = google_kms_crypto_key.jetons_oauth.id
+}

@@ -1,0 +1,3 @@
+project_id        = "vli-prod"
+image_jobs        = "europe-west9-docker.pkg.dev/vli-prod/vli/jobs:latest"
+email_alertes_ops = "ops@example.com"
