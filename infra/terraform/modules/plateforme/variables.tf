@@ -51,6 +51,7 @@ variable "planification" {
     alertes = "0 8 * * *" # quotidien, après le corpus
     crawl   = "0 3 * * 1" # hebdomadaire
     sync    = "*/15 * * * *"
+    trafic  = "30 4 * * *" # quotidien, avant le job d'alertes
   }
 }
 
@@ -59,7 +60,7 @@ variable "jobs_actifs" {
   type        = list(string)
   default     = []
   validation {
-    condition     = alltrue([for j in var.jobs_actifs : contains(["corpus", "alertes", "crawl", "sync"], j)])
+    condition     = alltrue([for j in var.jobs_actifs : contains(["corpus", "alertes", "crawl", "sync", "trafic"], j)])
     error_message = "Job inconnu dans jobs_actifs."
   }
 }
@@ -93,6 +94,12 @@ variable "url_app" {
 
 variable "email_expediteur" {
   description = "Adresse d'expédition des e-mails d'alerte (domaine vérifié chez Brevo)."
+  type        = string
+  default     = ""
+}
+
+variable "google_oauth_client_id" {
+  description = "Identifiant client OAuth Google (public ; le secret est dans Secret Manager)."
   type        = string
   default     = ""
 }
