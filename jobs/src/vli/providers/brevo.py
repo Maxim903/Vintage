@@ -6,10 +6,10 @@ La clé d'API vient de Secret Manager (variable ``BREVO_API_KEY``), jamais du co
 from __future__ import annotations
 
 import json
-import os
 import urllib.request
 from dataclasses import dataclass
 
+from vli.config import requise
 from vli.providers.base import EmailMessage
 
 URL_BREVO = "https://api.brevo.com/v3/smtp/email"
@@ -25,7 +25,7 @@ class BrevoEmailProvider:
 
     @classmethod
     def depuis_env(cls) -> BrevoEmailProvider:
-        return cls(os.environ["BREVO_API_KEY"], os.environ["VLI_EMAIL_EXPEDITEUR"])
+        return cls(requise("BREVO_API_KEY"), requise("VLI_EMAIL_EXPEDITEUR"))
 
     def send(self, message: EmailMessage) -> str:
         corps = {

@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import json
-import os
 import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
 from datetime import date
 
+from vli.config import requise
 from vli.trafic.search_console import TAILLE_PAGE, AccesPerdu, Connexion
 
 URL_JETON = "https://oauth2.googleapis.com/token"
@@ -67,9 +67,9 @@ class ClientGoogleSearchConsole:
     @classmethod
     def depuis_env(cls) -> ClientGoogleSearchConsole:
         return cls(
-            os.environ["GOOGLE_OAUTH_CLIENT_ID"],
-            os.environ["GOOGLE_OAUTH_CLIENT_SECRET"],
-            os.environ["KMS_CLE_JETONS"],
+            requise("GOOGLE_OAUTH_CLIENT_ID"),
+            requise("GOOGLE_OAUTH_CLIENT_SECRET"),
+            requise("KMS_CLE_JETONS"),
         )
 
     def _acces(self, c: Connexion) -> str:

@@ -26,9 +26,18 @@ export function exiger<K extends keyof z.infer<typeof schema>>(cle: K): NonNulla
   return v as NonNullable<z.infer<typeof schema>[K]>;
 }
 
+/** Valeur provisoire déposée par Terraform tant que le vrai secret n'est pas renseigné. */
+export const VALEUR_PROVISOIRE = "a-renseigner";
+
+function sansProvisoires(env: NodeJS.ProcessEnv): Record<string, string | undefined> {
+  const out: Record<string, string | undefined> = {};
+  for (const [k, v] of Object.entries(env)) out[k] = v === VALEUR_PROVISOIRE || v === "" ? undefined : v;
+  return out;
+}
+
 let cache: z.infer<typeof schema> | null = null;
 
 export function envServeur(): z.infer<typeof schema> {
-  cache ??= schema.parse(process.env);
+  cache ??= schema.parse(sansProvisoires(process.env));
   return cache;
 }

@@ -7,13 +7,13 @@ La clé « service role » est fournie par Secret Manager via la variable
 from __future__ import annotations
 
 import json
-import os
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol
 
+from vli.config import requise
 from vli.rgpd import TenantResilie
 
 
@@ -39,7 +39,7 @@ class DepotSitesSupabase:
 
     @classmethod
     def depuis_env(cls) -> DepotSitesSupabase:
-        return cls(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_ROLE_KEY"])
+        return cls(requise("SUPABASE_URL"), requise("SUPABASE_SERVICE_ROLE_KEY"))
 
     def _entetes(self) -> dict[str, str]:
         """Les clés « sb_secret_… » (nouveau format Supabase) ne sont pas des JWT : elles

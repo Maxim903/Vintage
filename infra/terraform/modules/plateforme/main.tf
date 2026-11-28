@@ -226,6 +226,19 @@ resource "google_secret_manager_secret" "s" {
   depends_on = [google_project_service.apis]
 }
 
+# Version provisoire de chaque secret : l'application et les jobs lisent « latest » dès
+# leur démarrage, un secret sans version ferait échouer le déploiement. La valeur réelle est
+# ajoutée ensuite hors de Terraform (gcloud secrets versions add) et devient « latest » ;
+# Terraform ne la lit ni ne la modifie jamais.
+resource "google_secret_manager_secret_version" "provisoire" {
+  for_each    = local.secrets
+  secret      = google_secret_manager_secret.s[each.key].id
+  secret_data = "a-renseigner"
+  lifecycle {
+    ignore_changes = [secret_data, enabled]
+  }
+}
+
 resource "google_secret_manager_secret_iam_member" "acces" {
   for_each  = local.acces_secrets
   project   = var.project_id
@@ -380,12 +393,18 @@ resource "google_cloud_run_v2_job" "job" {
           }
         }
         resources {
-          limits = { cpu = "1", memory = "2Gi" }
+          # Le chargement initial de la base LEGI (archive de 1,3 Go, disque en mémoire)
+          # demande plus de mémoire que les autres traitements.
+          limits = { cpu = each.key == "corpus" ? "2" : "1", memory = each.key == "corpus" ? "4Gi" : "2Gi" }
         }
       }
     }
   }
-  depends_on = [google_project_service.apis]
+  depends_on = [
+    google_project_service.apis,
+    google_secret_manager_secret_iam_member.acces,
+    google_secret_manager_secret_version.provisoire,
+  ]
 }
 
 resource "google_cloud_run_v2_job_iam_member" "invocation" {
@@ -584,7 +603,11 @@ resource "google_cloud_run_v2_service" "app" {
       }
     }
   }
-  depends_on = [google_project_service.apis, google_secret_manager_secret_iam_member.acces]
+  depends_on = [
+    google_project_service.apis,
+    google_secret_manager_secret_iam_member.acces,
+    google_secret_manager_secret_version.provisoire,
+  ]
 }
 
 resource "google_cloud_run_v2_service_iam_member" "public" {
