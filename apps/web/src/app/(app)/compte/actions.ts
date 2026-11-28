@@ -1,0 +1,141 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { z } from "zod";
+import { UUID } from "@/lib/facturation";
+import { validerSite } from "@/lib/sites";
+import { modeDemo } from "@/lib/server/demo";
+import { envServeur, exiger } from "@/lib/server/env";
+import { stripe } from "@/lib/server/stripe";
+import { supabaseServeur } from "@/lib/server/supabase";
+import { supabaseService } from "@/lib/server/supabase-service";
+import { tenantCourant } from "@/lib/server/tenant";
+
+export type EtatFormulaire = { erreur?: string; ok?: string };
+
+async function contexte() {
+  const ctx = await tenantCourant();
+  if (!ctx) redirect("/connexion");
+  return ctx;
+}
+
+/** Ajout d'un site : validation serveur, quota vérifié côté serveur ET en base (déclencheur). */
+export async function ajouterSite(_: EtatFormulaire, form: FormData): Promise<EtatFormulaire> {
+  const ctx = await contexte();
+  const v = validerSite(String(form.get("url_racine") ?? ""), String(form.get("sitemap_url") ?? ""));
+  if ("erreur" in v) return { erreur: v.erreur };
+  if (modeDemo()) return { ok: "Site ajouté (démonstration)." };
+  const sb = await supabaseServeur();
+  const [{ count }, { data: autorises }] = await Promise.all([
+    sb.from("sites").select("id", { count: "exact", head: true }).eq("tenant_id", ctx.tenantId),
+    sb.rpc("sites_autorises", { t: ctx.tenantId }),
+  ]);
+  if ((count ?? 0) >= Number(autorises ?? 0)) {
+    return { erreur: "Quota de sites atteint : souscrivez un abonnement pour un site supplémentaire." };
+  }
+  const { error } = await sb
+    .from("sites")
+    .insert({ tenant_id: ctx.tenantId, url_racine: v.urlRacine, sitemap_url: v.sitemapUrl });
+  if (error) {
+    return { erreur: error.code === "23505" ? "Ce site est déjà suivi." : "Ajout impossible." };
+  }
+  revalidatePath("/compte");
+  return { ok: "Site ajouté. Le premier crawl aura lieu une fois l'abonnement actif." };
+}
+
+export async function supprimerSite(form: FormData): Promise<void> {
+  const ctx = await contexte();
+  const siteId = z.string().regex(UUID).parse(form.get("site_id"));
+  if (modeDemo()) return;
+  const sb = await supabaseServeur();
+  // La RLS garantit que seul un site du tenant peut être supprimé.
+  await sb.from("sites").delete().eq("id", siteId).eq("tenant_id", ctx.tenantId);
+  revalidatePath("/compte");
+}
+
+/** Abonnement d'un site : session Stripe Checkout créée côté serveur. */
+export async function demarrerAbonnement(form: FormData): Promise<void> {
+  const ctx = await contexte();
+  const siteId = z.string().regex(UUID).parse(form.get("site_id"));
+  if (modeDemo()) redirect("/compte?abonnement=demo");
+  const sb = await supabaseServeur();
+  // Le site doit appartenir au tenant (lecture soumise à la RLS).
+  const { data: site } = await sb
+    .from("sites")
+    .select("id, url_racine")
+    .eq("id", siteId)
+    .eq("tenant_id", ctx.tenantId)
+    .single();
+  if (!site) throw new Error("Site introuvable");
+
+  const service = supabaseService();
+  // Un site déjà abonné ne peut pas ouvrir un second paiement (onglet ancien, double clic
+  // après la fenêtre d'idempotence…) : sinon double facturation.
+  const { data: actifs } = await service
+    .from("abonnements")
+    .select("stripe_subscription_id")
+    .eq("tenant_id", ctx.tenantId)
+    .eq("site_id", site.id)
+    .in("statut", ["active", "trialing", "past_due"]);
+  if (actifs && actifs.length > 0) redirect("/compte?abonnement=deja");
+
+  const { data: client } = await service
+    .from("clients_stripe")
+    .select("stripe_customer_id")
+    .eq("tenant_id", ctx.tenantId)
+    .maybeSingle();
+  // Un abonnement en cours de création chez Stripe (pas encore notifié) : on vérifie aussi
+  // directement chez Stripe avant d'ouvrir une nouvelle session.
+  if (client?.stripe_customer_id) {
+    const enCours = await stripe().subscriptions.list({
+      customer: client.stripe_customer_id,
+      status: "all",
+      limit: 100,
+    });
+    const doublon = enCours.data.some(
+      (a) =>
+        a.metadata?.site_id === site.id &&
+        ["active", "trialing", "past_due", "incomplete"].includes(a.status),
+    );
+    if (doublon) redirect("/compte?abonnement=deja");
+  }
+
+  const base = exiger("URL_APP");
+  const session = await stripe().checkout.sessions.create(
+    {
+      mode: "subscription",
+      line_items: [{ price: exiger("STRIPE_PRIX_VEILLE"), quantity: 1 }],
+      customer: client?.stripe_customer_id ?? undefined,
+      client_reference_id: ctx.tenantId,
+      metadata: { tenant_id: ctx.tenantId },
+      subscription_data: { metadata: { tenant_id: ctx.tenantId, site_id: site.id } },
+      success_url: `${base}/compte?abonnement=ok`,
+      cancel_url: `${base}/compte?abonnement=annule`,
+      locale: "fr",
+    },
+    // Un double clic ne crée pas deux sessions.
+    { idempotencyKey: `checkout:${ctx.tenantId}:${site.id}:${new Date().toISOString().slice(0, 16)}` },
+  );
+  if (!session.url) throw new Error("Session de paiement indisponible");
+  redirect(session.url);
+}
+
+/** Portail client Stripe : factures, moyen de paiement, résiliation. */
+export async function ouvrirPortail(): Promise<void> {
+  const ctx = await contexte();
+  if (ctx.role !== "proprietaire") throw new Error("Réservé au propriétaire du compte");
+  if (modeDemo()) redirect("/compte?portail=demo");
+  const { data: client } = await supabaseService()
+    .from("clients_stripe")
+    .select("stripe_customer_id")
+    .eq("tenant_id", ctx.tenantId)
+    .maybeSingle();
+  if (!client) redirect("/compte?portail=aucun");
+  const portail = await stripe().billingPortal.sessions.create({
+    customer: client.stripe_customer_id,
+    return_url: `${envServeur().URL_APP ?? ""}/compte`,
+    locale: "fr",
+  });
+  redirect(portail.url);
+}
