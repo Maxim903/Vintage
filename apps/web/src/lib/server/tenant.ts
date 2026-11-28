@@ -1,5 +1,6 @@
 import "server-only";
 import { cookies } from "next/headers";
+import { modeDemo, TENANT_DEMO } from "./demo";
 import { supabaseServeur } from "./supabase";
 
 export interface ContexteTenant {
@@ -14,6 +15,7 @@ export interface ContexteTenant {
  * la vérification passe par la table `membres`, protégée par la RLS.
  */
 export async function tenantCourant(): Promise<ContexteTenant | null> {
+  if (modeDemo()) return { userId: TENANT_DEMO, tenantId: TENANT_DEMO, role: "proprietaire" };
   const sb = await supabaseServeur();
   const {
     data: { user },
