@@ -1,0 +1,38 @@
+{
+  "description": "Cache idempotent des réponses des fournisseurs payants.",
+  "clustering": [
+    "cle"
+  ],
+  "fields": [
+    {
+      "name": "cle",
+      "type": "STRING",
+      "mode": "REQUIRED"
+    },
+    {
+      "name": "fournisseur",
+      "type": "STRING",
+      "mode": "REQUIRED"
+    },
+    {
+      "name": "operation",
+      "type": "STRING",
+      "mode": "REQUIRED"
+    },
+    {
+      "name": "modele",
+      "type": "STRING",
+      "mode": "NULLABLE"
+    },
+    {
+      "name": "reponse_json",
+      "type": "STRING",
+      "mode": "REQUIRED"
+    },
+    {
+      "name": "cree_le",
+      "type": "TIMESTAMP",
+      "mode": "REQUIRED"
+    }
+  ]
+}

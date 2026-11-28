@@ -1,0 +1,72 @@
+{
+  "description": "Versions d'articles telles que lues dans les XML LEGI, sans transformation. Append-only.",
+  "partition": "recu_le",
+  "clustering": [
+    "version_id"
+  ],
+  "fields": [
+    {
+      "name": "version_id",
+      "type": "STRING",
+      "mode": "REQUIRED",
+      "description": "LEGIARTI de la version"
+    },
+    {
+      "name": "article_id",
+      "type": "STRING",
+      "mode": "REQUIRED",
+      "description": "Identifiant stable de l'article (LEGIARTI de la première version)"
+    },
+    {
+      "name": "texte_id",
+      "type": "STRING",
+      "mode": "REQUIRED",
+      "description": "LEGITEXT"
+    },
+    {
+      "name": "num",
+      "type": "STRING",
+      "mode": "NULLABLE"
+    },
+    {
+      "name": "etat",
+      "type": "STRING",
+      "mode": "NULLABLE"
+    },
+    {
+      "name": "date_debut",
+      "type": "DATE",
+      "mode": "NULLABLE"
+    },
+    {
+      "name": "date_fin",
+      "type": "DATE",
+      "mode": "NULLABLE"
+    },
+    {
+      "name": "texte_html",
+      "type": "STRING",
+      "mode": "NULLABLE"
+    },
+    {
+      "name": "chemin_section",
+      "type": "STRING",
+      "mode": "NULLABLE"
+    },
+    {
+      "name": "increment",
+      "type": "STRING",
+      "mode": "REQUIRED"
+    },
+    {
+      "name": "chemin_gcs",
+      "type": "STRING",
+      "mode": "REQUIRED"
+    },
+    {
+      "name": "recu_le",
+      "type": "TIMESTAMP",
+      "mode": "REQUIRED"
+    }
+  ]
+}

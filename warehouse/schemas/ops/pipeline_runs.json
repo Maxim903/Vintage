@@ -1,0 +1,55 @@
+{
+  "description": "Journal des lots du pipeline.",
+  "partition": "debut",
+  "clustering": [
+    "job"
+  ],
+  "fields": [
+    {
+      "name": "run_id",
+      "type": "STRING",
+      "mode": "REQUIRED"
+    },
+    {
+      "name": "job",
+      "type": "STRING",
+      "mode": "REQUIRED"
+    },
+    {
+      "name": "lot_id",
+      "type": "STRING",
+      "mode": "REQUIRED"
+    },
+    {
+      "name": "statut",
+      "type": "STRING",
+      "mode": "REQUIRED",
+      "description": "SUCCES | ECHEC"
+    },
+    {
+      "name": "debut",
+      "type": "TIMESTAMP",
+      "mode": "REQUIRED"
+    },
+    {
+      "name": "fin",
+      "type": "TIMESTAMP",
+      "mode": "REQUIRED"
+    },
+    {
+      "name": "nb_lignes",
+      "type": "INT64",
+      "mode": "NULLABLE"
+    },
+    {
+      "name": "dry_run",
+      "type": "BOOL",
+      "mode": "REQUIRED"
+    },
+    {
+      "name": "erreur",
+      "type": "STRING",
+      "mode": "NULLABLE"
+    }
+  ]
+}

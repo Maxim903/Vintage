@@ -1,0 +1,50 @@
+{
+  "description": "Clics et impressions Search Console par page et par mois.",
+  "partition": "mois",
+  "clustering": [
+    "tenant_id",
+    "site_id"
+  ],
+  "fields": [
+    {
+      "name": "tenant_id",
+      "type": "STRING",
+      "mode": "REQUIRED"
+    },
+    {
+      "name": "site_id",
+      "type": "STRING",
+      "mode": "REQUIRED"
+    },
+    {
+      "name": "page_url",
+      "type": "STRING",
+      "mode": "REQUIRED"
+    },
+    {
+      "name": "mois",
+      "type": "DATE",
+      "mode": "REQUIRED"
+    },
+    {
+      "name": "clics",
+      "type": "INT64",
+      "mode": "REQUIRED"
+    },
+    {
+      "name": "impressions",
+      "type": "INT64",
+      "mode": "REQUIRED"
+    },
+    {
+      "name": "position_moyenne",
+      "type": "FLOAT64",
+      "mode": "NULLABLE"
+    },
+    {
+      "name": "recupere_le",
+      "type": "TIMESTAMP",
+      "mode": "REQUIRED"
+    }
+  ]
+}

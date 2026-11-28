@@ -1,0 +1,76 @@
+{
+  "description": "Rattachement page -> notion -> version d'article.",
+  "partition": "detecte_le",
+  "clustering": [
+    "tenant_id",
+    "article_version_id"
+  ],
+  "fields": [
+    {
+      "name": "tenant_id",
+      "type": "STRING",
+      "mode": "REQUIRED"
+    },
+    {
+      "name": "site_id",
+      "type": "STRING",
+      "mode": "REQUIRED"
+    },
+    {
+      "name": "page_url",
+      "type": "STRING",
+      "mode": "REQUIRED"
+    },
+    {
+      "name": "notion_id",
+      "type": "STRING",
+      "mode": "NULLABLE"
+    },
+    {
+      "name": "article_id",
+      "type": "STRING",
+      "mode": "NULLABLE"
+    },
+    {
+      "name": "article_version_id",
+      "type": "STRING",
+      "mode": "NULLABLE"
+    },
+    {
+      "name": "score_rattachement",
+      "type": "FLOAT64",
+      "mode": "REQUIRED"
+    },
+    {
+      "name": "methode",
+      "type": "STRING",
+      "mode": "REQUIRED",
+      "description": "CITATION_EXPLICITE | LLM"
+    },
+    {
+      "name": "citation",
+      "type": "STRING",
+      "mode": "NULLABLE"
+    },
+    {
+      "name": "modele_llm",
+      "type": "STRING",
+      "mode": "NULLABLE"
+    },
+    {
+      "name": "version_prompt",
+      "type": "STRING",
+      "mode": "NULLABLE"
+    },
+    {
+      "name": "contenu_sha256",
+      "type": "STRING",
+      "mode": "NULLABLE"
+    },
+    {
+      "name": "detecte_le",
+      "type": "TIMESTAMP",
+      "mode": "REQUIRED"
+    }
+  ]
+}
