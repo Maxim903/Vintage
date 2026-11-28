@@ -35,6 +35,46 @@ def _stockage() -> StockageBrut:
     return StockageLocal(Path(os.environ.get("VLI_STOCKAGE_LOCAL", "data/brut")))
 
 
+def _stockage_clients() -> StockageBrut:
+    """Pages des clients : bucket séparé, sans verrou de rétention (effaçable pour le RGPD)."""
+    bucket = os.environ.get("VLI_BUCKET_CLIENTS")
+    if bucket:
+        from vli.storage import StockageGcs
+
+        return StockageGcs(bucket)
+    from vli.storage import StockageLocal
+
+    return StockageLocal(Path(os.environ.get("VLI_STOCKAGE_LOCAL", "data/brut")))
+
+
+def rgpd_purger(args: argparse.Namespace) -> int:
+    from vli.bigquery_warehouse import BigQueryWarehouse, supprimer_tenant_bigquery
+    from vli.rgpd import purger
+    from vli.sites import DepotSitesSupabase
+    from vli.trafic.google import revoquer_connexion
+
+    wh = _entrepot_partage()
+    if not isinstance(wh, BigQueryWarehouse):
+        raise SystemExit("La purge exige l'entrepôt BigQuery (VLI_PROJECT)")
+    cle = os.environ["KMS_CLE_JETONS"]
+    bilan = purger(
+        DepotSitesSupabase.depuis_env(),
+        lambda t, tables: supprimer_tenant_bigquery(wh, t, tables),
+        _stockage_clients(),
+        lambda c: revoquer_connexion(c, cle),
+        dry_run=args.dry_run,
+    )
+    journaliser(
+        "rgpd_purge",
+        tenants=len(bilan.tenants),
+        lignes=bilan.lignes_bigquery,
+        objets=bilan.objets_stockage,
+        jetons=bilan.jetons_revoques,
+        dry_run=args.dry_run,
+    )
+    return 0
+
+
 def corpus_quotidien(args: argparse.Namespace) -> int:
     from vli.corpus.job import corpus_quotidien as job
     from vli.corpus.source_dila import DilaLegiSource
@@ -121,7 +161,13 @@ def crawl_hebdomadaire(args: argparse.Namespace) -> int:
             guard.budget.plafond_tenant_mois_eur = site.budget_llm_eur_mois
         try:
             crawler_site(
-                wh, _stockage(), site, ref, guard=guard, provider=provider, dry_run=args.dry_run
+                wh,
+                _stockage_clients(),
+                site,
+                ref,
+                guard=guard,
+                provider=provider,
+                dry_run=args.dry_run,
             )
         except Exception:  # noqa: BLE001 (un site en échec n'arrête pas les autres ; tracé)
             echecs += 1
@@ -227,6 +273,8 @@ def main(argv: list[str] | None = None) -> int:
     sync = sous.add_parser("sync").add_subparsers(dest="action", required=True)
     sync.add_parser("statuts", parents=[commun]).set_defaults(fn=sync_statuts)
     sync.add_parser("search-console", parents=[commun]).set_defaults(fn=sync_search_console)
+    rgpd = sous.add_parser("rgpd").add_subparsers(dest="action", required=True)
+    rgpd.add_parser("purger", parents=[commun]).set_defaults(fn=rgpd_purger)
     args = parser.parse_args(argv)
     args.dry_run = getattr(args, "dry_run", False)
     return int(args.fn(args))

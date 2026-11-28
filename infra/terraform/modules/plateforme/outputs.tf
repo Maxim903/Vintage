@@ -13,3 +13,7 @@ output "tables_bigquery" {
 output "cle_kms_jetons_oauth" {
   value = google_kms_crypto_key.jetons_oauth.id
 }
+
+output "bucket_clients" {
+  value = google_storage_bucket.clients.name
+}

@@ -117,3 +117,21 @@ def _bq_type(v: Any) -> str:
     if isinstance(v, float):
         return "FLOAT64"
     return "STRING"
+
+
+def supprimer_tenant_bigquery(wh: BigQueryWarehouse, tenant_id: str, tables: list[str]) -> int:
+    """Suppression RGPD dans le dataset client (DELETE paramétré, table par table)."""
+    n = 0
+    for table in tables:
+        if not table.startswith("client."):
+            raise ValueError("Seul le dataset client contient des données de tenant")
+        cfg = wh._bq.QueryJobConfig(
+            query_parameters=[wh._bq.ScalarQueryParameter("t", "STRING", tenant_id)]
+        )
+        job = wh.client.query(
+            f"DELETE FROM `{wh._fq(table)}` WHERE tenant_id = @t",  # noqa: S608 (nom validé)
+            job_config=cfg,
+        )
+        job.result()
+        n += int(job.num_dml_affected_rows or 0)
+    return n

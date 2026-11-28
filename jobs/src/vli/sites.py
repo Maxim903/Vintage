@@ -11,7 +11,10 @@ import os
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Protocol
+
+from vli.rgpd import TenantResilie
 
 
 @dataclass(frozen=True)
@@ -48,6 +51,40 @@ class DepotSitesSupabase:
         with urllib.request.urlopen(req, timeout=self.timeout_s) as r:  # noqa: S310
             data: list[dict[str, object]] = json.loads(r.read())
         return data
+
+    def _requete(self, methode: str, chemin: str) -> None:
+        if not self.url.startswith("https://"):
+            raise ValueError("SUPABASE_URL doit être en https")
+        req = urllib.request.Request(  # noqa: S310 (https vérifié)
+            urllib.parse.urljoin(self.url, chemin),
+            method=methode,
+            headers={"apikey": self.cle_service, "Authorization": f"Bearer {self.cle_service}"},
+        )
+        with urllib.request.urlopen(req, timeout=self.timeout_s):  # noqa: S310
+            pass
+
+    # --- RGPD -----------------------------------------------------------------------------
+
+    def tenants_resilies(self) -> list[TenantResilie]:
+        return [
+            TenantResilie(str(t["id"]), datetime.fromisoformat(str(t["resilie_le"])))
+            for t in self._get("/rest/v1/tenants?statut=eq.resilie&select=id,resilie_le")
+            if t.get("resilie_le")
+        ]
+
+    def connexions_du_tenant(self, tenant_id: str) -> list[dict[str, str]]:
+        tid = urllib.parse.quote(tenant_id)
+        return [
+            {k: str(v) for k, v in c.items()}
+            for c in self._get(
+                f"/rest/v1/connexions_search_console?tenant_id=eq.{tid}&revoque_le=is.null"
+                "&select=id,secret_ref"
+            )
+        ]
+
+    def supprimer_tenant(self, tenant_id: str) -> None:
+        """Suppression du tenant ; la cascade efface toutes ses données Supabase."""
+        self._requete("DELETE", f"/rest/v1/tenants?id=eq.{urllib.parse.quote(tenant_id)}")
 
     def destinataires(self) -> dict[str, list[str]]:
         """Adresses des membres de chaque tenant actif (fonction réservée au rôle service)."""

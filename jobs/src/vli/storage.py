@@ -40,6 +40,10 @@ class StockageBrut(Protocol):
 
     def lire(self, chemin: str) -> bytes: ...
 
+    def supprimer_prefixe(self, prefixe: str) -> int:
+        """Efface tous les objets sous ``prefixe`` (suppression RGPD) ; renvoie leur nombre."""
+        ...
+
 
 def _verifier_chemin(chemin: str) -> str:
     if chemin.startswith("/") or ".." in chemin.split("/"):
@@ -73,6 +77,14 @@ class StockageLocal:
 
     def lire(self, chemin: str) -> bytes:
         return (self.racine / _verifier_chemin(chemin)).read_bytes()
+
+    def supprimer_prefixe(self, prefixe: str) -> int:
+        base = self.racine / _verifier_chemin(prefixe.rstrip("/"))
+        if not base.exists():
+            return 0
+        n = sum(1 for f in base.rglob("*") if f.is_file())
+        shutil.rmtree(base)
+        return n
 
 
 class StockageGcs:
@@ -111,3 +123,15 @@ class StockageGcs:
 
     def lire(self, chemin: str) -> bytes:
         return bytes(self.bucket.blob(_verifier_chemin(chemin)).download_as_bytes())
+
+    def supprimer_prefixe(self, prefixe: str) -> int:
+        if not prefixe.endswith("/") or prefixe.count("/") < 2:
+            raise ValueError("Préfixe de suppression trop large")
+        n = 0
+        # versions=True : supprime aussi les versions antérieures (bucket versionné).
+        for blob in self.bucket.client.list_blobs(
+            self.bucket_name, prefix=_verifier_chemin(prefixe), versions=True
+        ):
+            blob.delete(generation=blob.generation)
+            n += 1
+        return n

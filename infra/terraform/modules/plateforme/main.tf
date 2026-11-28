@@ -69,15 +69,52 @@ resource "google_storage_bucket" "brut" {
   }
 }
 
+# Pages HTML des clients : bucket séparé, SANS verrou de rétention, pour pouvoir les
+# effacer à la résiliation (RGPD). Les versions remplacées disparaissent après 30 jours.
+resource "google_storage_bucket" "clients" {
+  project                     = var.project_id
+  name                        = "${var.project_id}-vli-clients"
+  location                    = var.region
+  uniform_bucket_level_access = true
+  public_access_prevention    = "enforced"
+  labels                      = local.labels
+
+  versioning {
+    enabled = true
+  }
+
+  lifecycle_rule {
+    condition {
+      days_since_noncurrent_time = 30
+    }
+    action {
+      type = "Delete"
+    }
+  }
+}
+
+resource "google_storage_bucket_iam_member" "clients_crawl" {
+  for_each = toset(["roles/storage.objectCreator", "roles/storage.objectViewer"])
+  bucket   = google_storage_bucket.clients.name
+  role     = each.value
+  member   = "serviceAccount:${google_service_account.sa["crawl"].email}"
+}
+
+resource "google_storage_bucket_iam_member" "clients_purge" {
+  bucket = google_storage_bucket.clients.name
+  role   = "roles/storage.objectAdmin"
+  member = "serviceAccount:${google_service_account.sa["sync"].email}"
+}
+
 resource "google_storage_bucket_iam_member" "brut_ecriture" {
-  for_each = toset(["ingestion", "crawl"])
+  for_each = toset(["ingestion"])
   bucket   = google_storage_bucket.brut.name
   role     = "roles/storage.objectCreator"
   member   = "serviceAccount:${google_service_account.sa[each.key].email}"
 }
 
 resource "google_storage_bucket_iam_member" "brut_lecture" {
-  for_each = toset(["ingestion", "crawl"])
+  for_each = toset(["ingestion"])
   bucket   = google_storage_bucket.brut.name
   role     = "roles/storage.objectViewer"
   member   = "serviceAccount:${google_service_account.sa[each.key].email}"
@@ -251,6 +288,12 @@ locals {
         GOOGLE_OAUTH_CLIENT_SECRET = "google-oauth-client-secret"
       }
     }
+    rgpd = {
+      sa      = "sync"
+      args    = ["rgpd", "purger"]
+      timeout = "3600s"
+      secrets = { SUPABASE_SERVICE_ROLE_KEY = "supabase-service-role-key" }
+    }
     sync = {
       sa      = "sync"
       args    = ["sync", "statuts"]
@@ -290,6 +333,10 @@ resource "google_cloud_run_v2_job" "job" {
         env {
           name  = "VLI_BUCKET_BRUT"
           value = google_storage_bucket.brut.name
+        }
+        env {
+          name  = "VLI_BUCKET_CLIENTS"
+          value = google_storage_bucket.clients.name
         }
         env {
           name  = "SUPABASE_URL"
@@ -446,7 +493,7 @@ resource "google_project_iam_member" "gsc_app" {
 
 resource "google_project_iam_member" "gsc_sync" {
   project = var.project_id
-  role    = "roles/secretmanager.secretAccessor"
+  role    = "roles/secretmanager.admin" # lecture (trafic) et suppression (purge RGPD)
   member  = "serviceAccount:${google_service_account.sa["sync"].email}"
   condition {
     title      = "secrets-gsc-uniquement"
