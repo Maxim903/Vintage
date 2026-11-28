@@ -53,3 +53,13 @@ variable "planification" {
     sync    = "*/15 * * * *"
   }
 }
+
+variable "jobs_actifs" {
+  description = "Cloud Run Jobs à créer et planifier (doivent exister dans la CLI vli)."
+  type        = list(string)
+  default     = []
+  validation {
+    condition     = alltrue([for j in var.jobs_actifs : contains(["corpus", "alertes", "crawl", "sync"], j)])
+    error_message = "Job inconnu dans jobs_actifs."
+  }
+}

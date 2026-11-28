@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 
@@ -83,8 +84,16 @@ class PaidCallGuard:
         r = rows[-1]
         return CallResult(data=json.loads(r["reponse_json"]), cout_eur=0.0, modele=r.get("modele"))
 
-    def call(self, provider: PaidProvider, req: PaidRequest) -> CallResult | None:
-        """Renvoie le résultat (éventuellement depuis le cache), ou ``None`` en dry-run."""
+    def call(
+        self,
+        provider: PaidProvider,
+        req: PaidRequest,
+        valider: Callable[[CallResult], bool] | None = None,
+    ) -> CallResult | None:
+        """Renvoie le résultat (éventuellement depuis le cache), ou ``None`` en dry-run.
+
+        ``valider`` décide si la réponse peut être mise en cache (par défaut : oui).
+        """
         key = req.key()
         cached = self._cache_get(key)
         if cached is not None:
@@ -104,20 +113,11 @@ class PaidCallGuard:
 
         self.budget.reserver(self.wh, req.tenant_id, estimation.cout_eur, now)
         result = provider.execute(req)
-        self.wh.upsert(
-            CACHE,
-            [
-                {
-                    "cle": key,
-                    "fournisseur": provider.name,
-                    "operation": req.operation,
-                    "modele": result.modele,
-                    "reponse_json": json.dumps(result.data, ensure_ascii=False),
-                    "cree_le": now.isoformat(),
-                }
-            ],
-            key=("cle",),
-        )
+        # Le plafond du lot suit la dépense réelle, pas seulement l'estimation.
+        self.budget.depense_lot_eur += result.cout_eur - estimation.cout_eur
+        # Le coût est journalisé AVANT la mise en cache : si la journalisation échoue,
+        # rien n'est en cache et la reprise refera (et journalisera) l'appel. L'inverse
+        # ferait disparaître une dépense du journal et du contrôle budgétaire.
         self.wh.insert_rows(
             COUTS,
             [
@@ -135,4 +135,21 @@ class PaidCallGuard:
                 }
             ],
         )
+        if valider is None or valider(result):
+            # Une réponse rejetée (ex. JSON hors schéma) n'est pas mise en cache :
+            # une reprise ultérieure interrogera de nouveau le fournisseur.
+            self.wh.upsert(
+                CACHE,
+                [
+                    {
+                        "cle": key,
+                        "fournisseur": provider.name,
+                        "operation": req.operation,
+                        "modele": result.modele,
+                        "reponse_json": json.dumps(result.data, ensure_ascii=False),
+                        "cree_le": now.isoformat(),
+                    }
+                ],
+                key=("cle",),
+            )
         return result

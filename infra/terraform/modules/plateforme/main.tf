@@ -223,12 +223,15 @@ resource "google_kms_crypto_key_iam_member" "jetons" {
 # Cloud Run Jobs + Cloud Scheduler
 # ---------------------------------------------------------------------------
 locals {
-  jobs = {
+  # Jobs connus ; seuls ceux listés dans var.jobs_actifs sont créés et planifiés,
+  # pour ne jamais déclencher une commande que l'image ne sait pas encore exécuter.
+  jobs_connus = {
     corpus  = { sa = "ingestion", args = ["corpus", "quotidien"], timeout = "3600s" }
     alertes = { sa = "ingestion", args = ["alertes", "generer"], timeout = "1800s" }
     crawl   = { sa = "crawl", args = ["crawl", "hebdomadaire"], timeout = "21600s" }
     sync    = { sa = "sync", args = ["sync", "statuts"], timeout = "600s" }
   }
+  jobs = { for k, v in local.jobs_connus : k => v if contains(var.jobs_actifs, k) }
 }
 
 resource "google_cloud_run_v2_job" "job" {

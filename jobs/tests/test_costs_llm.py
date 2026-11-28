@@ -5,6 +5,7 @@ from pydantic import BaseModel, Field
 
 from vli.costs import Budget, BudgetDepasse, PaidCallGuard
 from vli.llm import LlmJsonTask, LlmSortieInvalide, executer_tache
+from vli.providers.base import CallResult
 from vli.providers.fake import FakeLlmProvider
 from vli.warehouse import InMemoryWarehouse
 
@@ -98,3 +99,47 @@ def test_plafond_mensuel_du_tenant():
     executer_tache(
         _guard(wh, plafond_tenant=0.0001), llm, TACHE, {"texte": "z" * 50}, tenant_id="B"
     )
+
+
+def test_reponse_invalide_non_mise_en_cache_et_reessayee_plus_tard():
+    wh = InMemoryWarehouse()
+    reponses = iter(["pas du json", "toujours pas", '{"notions": ["a"], "confiance": 0.9}'])
+    llm = FakeLlmProvider(lambda r: next(reponses))
+    with pytest.raises(LlmSortieInvalide):
+        executer_tache(_guard(wh), llm, TACHE, {"texte": "x"})
+    assert wh.select("ops.cache_appel") == []
+    assert len(wh.select("ops.fait_cout_api")) == 2  # les appels rejetés restent payés et tracés
+    out = executer_tache(_guard(wh), llm, TACHE, {"texte": "x"})  # reprise : nouvel appel
+    assert out is not None and llm.appels == 3
+
+
+class EntrepotSansJournal(InMemoryWarehouse):
+    def insert_rows(self, table, rows, *, tenant_id=None):  # type: ignore[no-untyped-def]
+        if table == "ops.fait_cout_api":
+            raise RuntimeError("journal indisponible")
+        return super().insert_rows(table, rows, tenant_id=tenant_id)
+
+
+def test_cout_toujours_journalise_avant_la_mise_en_cache():
+    wh = EntrepotSansJournal()
+    llm = FakeLlmProvider(lambda r: json.dumps({"notions": [], "confiance": 1}))
+    with pytest.raises(RuntimeError):
+        executer_tache(_guard(wh), llm, TACHE, {"texte": "x"})
+    assert wh.select("ops.cache_appel") == []  # pas de cache sans coût journalisé
+
+
+def test_plafond_du_lot_suit_la_depense_reelle():
+    class LlmSousEstime(FakeLlmProvider):
+        def execute(self, req):  # type: ignore[no-untyped-def]
+            r = super().execute(req)
+            return CallResult(r.data, cout_eur=1.0, unites=r.unites, modele=r.modele)
+
+    llm = LlmSousEstime(lambda r: json.dumps({"notions": [], "confiance": 1}))
+    guard = _guard(InMemoryWarehouse(), plafond=1.5)
+    executer_tache(guard, llm, TACHE, {"texte": "a"})
+    assert guard.budget.depense_lot_eur == pytest.approx(1.0)
+    executer_tache(guard, llm, TACHE, {"texte": "b"})  # l'estimation laisse passer cet appel
+    assert guard.budget.depense_lot_eur == pytest.approx(2.0)  # mais la dépense réelle compte
+    with pytest.raises(BudgetDepasse):
+        executer_tache(guard, llm, TACHE, {"texte": "c"})
+    assert llm.appels == 2
