@@ -109,22 +109,60 @@ def test_fonctions_stripe_interdites_aux_utilisateurs(db, t, appel):
 
 def test_quota_de_sites(db, t):
     en_tant_que(db, t.user)
-    # Quota de base : 1 site, déjà utilisé ; l'abonnement de la fixture compte pour 1.
-    assert db.execute("select public.sites_autorises(%s)", (t.id,)).fetchone()[0] == 1
+    # 1 abonnement actif (fixture) : 1 site abonné + 1 site en attente d'abonnement.
+    assert db.execute("select public.sites_autorises(%s)", (t.id,)).fetchone()[0] == 2
+    db.execute(
+        "insert into sites(tenant_id, url_racine, sitemap_url) values (%s, %s, %s)",
+        (t.id, "https://deux.fr", "https://deux.fr/sitemap.xml"),
+    )
+    # Un troisième site sans nouvel abonnement : refusé.
     with pytest.raises(psycopg.errors.CheckViolation):
         with db.transaction():
             db.execute(
                 "insert into sites(tenant_id, url_racine, sitemap_url) values (%s, %s, %s)",
-                (t.id, "https://deux.fr", "https://deux.fr/sitemap.xml"),
+                (t.id, "https://trois.fr", "https://trois.fr/sitemap.xml"),
             )
-    # Un second abonnement actif ouvre un second site.
+    # Le deuxième site s'abonne : un nouveau site peut être ajouté.
     _service(db)
     db.execute(ABO, ("sub_2", t.id, None, "active", 1))
     en_tant_que(db, t.user)
     db.execute(
         "insert into sites(tenant_id, url_racine, sitemap_url) values (%s, %s, %s)",
-        (t.id, "https://deux.fr", "https://deux.fr/sitemap.xml"),
+        (t.id, "https://trois.fr", "https://trois.fr/sitemap.xml"),
     )
+
+
+def test_ajouts_simultanes_serialises(db_url, db, t):
+    """Deux transactions concurrentes ne peuvent pas dépasser le quota ensemble."""
+    import threading
+
+    db.commit()
+    resultats: list[str] = []
+
+    def ajouter(url: str, pret: threading.Barrier) -> None:
+        with psycopg.connect(db_url) as c:
+            en_tant_que(c, t.user)
+            pret.wait()
+            try:
+                c.execute(
+                    "insert into sites(tenant_id, url_racine, sitemap_url) values (%s, %s, %s)",
+                    (t.id, url, url + "/sitemap.xml"),
+                )
+                c.commit()
+                resultats.append("ok")
+            except psycopg.errors.CheckViolation:
+                resultats.append("refus")
+
+    pret = threading.Barrier(2)
+    fils = [
+        threading.Thread(target=ajouter, args=(u, pret)) for u in ("https://x1.fr", "https://x2.fr")
+    ]
+    for f in fils:
+        f.start()
+    for f in fils:
+        f.join()
+    # Quota : 2 (1 abonnement + 1 en attente), 1 site existant -> un seul ajout possible.
+    assert sorted(resultats) == ["ok", "refus"]
 
 
 def test_quota_d_un_autre_tenant_illisible(db, t):
