@@ -30,6 +30,7 @@ module "plateforme" {
   environnement     = "dev"
   image_jobs        = var.image_jobs
   email_alertes_ops = var.email_alertes_ops
+  jobs_actifs       = ["corpus"]
   schemas_dir       = "${path.root}/../../../../warehouse/schemas"
 }
 

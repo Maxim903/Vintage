@@ -285,5 +285,7 @@ def corpus_quotidien(
     depuis = derniere_date_traitee(wh)
     bilans = []
     for inc in source.list_increments(depuis):
-        bilans.append(traiter_increment(wh, stockage, source, inc, dry_run=dry_run))
+        bilan = traiter_increment(wh, stockage, source, inc, dry_run=dry_run)
+        if not bilan.deja_traite:  # lot déjà réussi : écarté avant tout téléchargement
+            bilans.append(bilan)
     return bilans

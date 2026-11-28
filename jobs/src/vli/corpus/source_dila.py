@@ -20,6 +20,7 @@ from vli.providers.base import CorpusIncrement
 URL_DILA_LEGI = "https://echanges.dila.gouv.fr/OPENDATA/LEGI/"
 _INCREMENT_RE = re.compile(r'href="(LEGI_(\d{8})-\d{6}\.tar\.gz)"')
 _COMPLET_RE = re.compile(r'href="(Freemium_legi_global_(\d{8})-\d{6}\.tar\.gz)"')
+_HORODATAGE_RE = re.compile(r"(\d{8}-\d{6})")
 TAILLE_MAX_OCTETS = 8 * 1024**3
 
 
@@ -30,19 +31,37 @@ def _date(aaaammjj: str) -> date:
 def lister_depuis_index(
     index_html: str, base_url: str, depuis: date | None
 ) -> list[CorpusIncrement]:
-    """Liste les livraisons à traiter, triées par date (archive complète d'abord si aucun état)."""
+    """Liste les livraisons à traiter, dans l'ordre de publication.
+
+    - Sans état (``depuis`` vide) : la dernière archive complète, puis les incréments
+      publiés après elle (comparaison à la seconde près : un incrément du même jour,
+      plus tardif, est conservé).
+    - Avec état : tous les incréments publiés depuis ce jour inclus. Ceux déjà traités
+      avec succès sont écartés par le job (``ops.pipeline_runs``), pas par la date :
+      un second incrément le même jour n'est donc jamais perdu.
+    """
     out: list[CorpusIncrement] = []
+    horodatage_min = ""
     if depuis is None:
-        complets = sorted(_COMPLET_RE.findall(index_html), key=lambda m: m[1])
+        complets = sorted(_COMPLET_RE.findall(index_html), key=lambda m: m[0])
         if complets:
             nom, d = complets[-1]
             out.append(CorpusIncrement(nom, _date(d), base_url + nom, complet=True))
-            depuis = _date(d)
+            horodatage_min = _horodatage(nom)
     for nom, d in sorted(set(_INCREMENT_RE.findall(index_html))):
         jour = _date(d)
-        if depuis is None or jour > depuis:
-            out.append(CorpusIncrement(nom, jour, base_url + nom))
-    return sorted(out, key=lambda i: (i.date_publication, not i.complet, i.nom))
+        if depuis is not None and jour < depuis:
+            continue
+        if horodatage_min and _horodatage(nom) <= horodatage_min:
+            continue
+        out.append(CorpusIncrement(nom, jour, base_url + nom))
+    return sorted(out, key=lambda i: (_horodatage(i.nom), not i.complet))
+
+
+def _horodatage(nom: str) -> str:
+    """« AAAAMMJJ-HHMMSS » extrait du nom de fichier (ordre lexicographique = chronologique)."""
+    m = _HORODATAGE_RE.search(nom)
+    return m.group(1) if m else ""
 
 
 @dataclass

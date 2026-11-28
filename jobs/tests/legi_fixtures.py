@@ -86,7 +86,8 @@ class SourceFactice:
         self.livraisons.append((CorpusIncrement(nom, jour, f"memoire://{nom}", complet), data))
 
     def list_increments(self, depuis: date | None) -> list[CorpusIncrement]:
-        return [i for i, _ in self.livraisons if depuis is None or i.date_publication > depuis]
+        # Même règle que la source DILA : le jour du dernier lot traité est inclus.
+        return [i for i, _ in self.livraisons if depuis is None or i.date_publication >= depuis]
 
     def telecharger(self, increment: CorpusIncrement, destination: Path) -> Path:
         self.telechargements += 1

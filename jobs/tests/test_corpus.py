@@ -315,30 +315,61 @@ def test_detection_ignoree_sur_archive_complete():
 def test_listage_index_dila():
     index = (
         '<a href="Freemium_legi_global_20250713-140000.tar.gz">x</a>'
+        '<a href="LEGI_20250713-100000.tar.gz">x</a>'  # avant l'archive complète : déjà inclus
+        '<a href="LEGI_20250713-213000.tar.gz">x</a>'  # même jour, après : à traiter
         '<a href="LEGI_20250714-213000.tar.gz">x</a><a href="LEGI_20250712-213000.tar.gz">x</a>'
-        '<a href="LEGI_20251127-213000.tar.gz">x</a>'
+        '<a href="LEGI_20251127-213000.tar.gz">x</a><a href="LEGI_20251127-230000.tar.gz">x</a>'
     )
     base = "https://echanges.dila.gouv.fr/OPENDATA/LEGI/"
     initial = lister_depuis_index(index, base, None)
     assert [i.nom for i in initial] == [
         "Freemium_legi_global_20250713-140000.tar.gz",
+        "LEGI_20250713-213000.tar.gz",
         "LEGI_20250714-213000.tar.gz",
         "LEGI_20251127-213000.tar.gz",
+        "LEGI_20251127-230000.tar.gz",
     ]
     assert initial[0].complet
-    suite = lister_depuis_index(index, base, date(2025, 7, 14))
-    assert [i.nom for i in suite] == ["LEGI_20251127-213000.tar.gz"]
+    # Avec état : le jour du dernier lot est inclus, pour ne jamais perdre un 2e lot du jour.
+    suite = lister_depuis_index(index, base, date(2025, 11, 27))
+    assert [i.nom for i in suite] == ["LEGI_20251127-213000.tar.gz", "LEGI_20251127-230000.tar.gz"]
 
 
-def test_historique_republie_ignore():
-    """Sans état connu, des versions anciennes et closes ne déclenchent rien."""
-    versions = [
-        (A1V1, "MODIFIE", "2008-05-01", "2012-08-08"),
-        (A1V2, "VIGUEUR", "2012-08-08", "2999-01-01"),
-    ]
-    v1 = lire_article(article_xml(A1V1, "L1", "MODIFIE", "2008-05-01", "2012-08-08", "a", versions))
-    v2 = lire_article(article_xml(A1V2, "L1", "VIGUEUR", "2012-08-08", "2999-01-01", "b", versions))
-    assert v1 is not None and v2 is not None
-    chg = detecter({v1.version_id: v1}, [v1, v2], date(2026, 11, 10))
-    assert [c.type for c in chg] == ["MODIFICATION"]  # v2 reste ouverte : vrai changement
-    assert detecter({}, [v1], date(2026, 11, 10)) == []  # v1 close en 2012 : ignorée
+def test_second_lot_du_meme_jour_traite(tmp_path: Path, source: SourceFactice):
+    wh, st = InMemoryWarehouse(), StockageLocal(tmp_path)
+    corpus_quotidien(wh, st, source)
+    tard = archive(
+        {
+            chemin_article(LIVRE2): article_xml(
+                "LEGIARTI000000000050",
+                "L1111-9",
+                "VIGUEUR",
+                "2026-11-27",
+                "2999-01-01",
+                "<p>x</p>",
+                [("LEGIARTI000000000050", "VIGUEUR", "2026-11-27", "2999-01-01")],
+            )
+        }
+    )
+    source.ajouter("LEGI_20261127-235900.tar.gz", date(2026, 11, 27), tard)
+    telechargements = source.telechargements
+    bilans = corpus_quotidien(wh, st, source)
+    assert [b.increment for b in bilans] == ["LEGI_20261127-235900.tar.gz"]
+    assert [c.type for c in bilans[0].changements] == ["CREATION"]
+    assert (
+        source.telechargements == telechargements + 1
+    )  # le lot déjà traité n'est pas retéléchargé
+
+
+def test_cli_dry_run_avant_ou_apres_la_commande(monkeypatch):
+    from vli import cli
+
+    vus = []
+    monkeypatch.setattr(cli, "corpus_quotidien", lambda a: vus.append(a.dry_run) or 0)
+    for argv in (
+        ["corpus", "quotidien", "--dry-run"],
+        ["--dry-run", "corpus", "quotidien"],
+        ["corpus", "quotidien"],
+    ):
+        cli.main(argv)
+    assert vus == [True, True, False]

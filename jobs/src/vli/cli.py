@@ -54,14 +54,21 @@ def corpus_quotidien(args: argparse.Namespace) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="vli")
-    parser.add_argument(
-        "--dry-run", action="store_true", help="estime et journalise sans rien écrire ni payer"
+    # --dry-run est accepté avant ou après la commande : `vli --dry-run corpus quotidien`
+    # comme `vli corpus quotidien --dry-run`.
+    commun = argparse.ArgumentParser(add_help=False)
+    commun.add_argument(
+        "--dry-run",
+        action="store_true",
+        default=argparse.SUPPRESS,
+        help="estime et journalise sans rien écrire ni payer",
     )
+    parser = argparse.ArgumentParser(prog="vli", parents=[commun])
     sous = parser.add_subparsers(dest="domaine", required=True)
     corpus = sous.add_parser("corpus").add_subparsers(dest="action", required=True)
-    corpus.add_parser("quotidien").set_defaults(fn=corpus_quotidien)
+    corpus.add_parser("quotidien", parents=[commun]).set_defaults(fn=corpus_quotidien)
     args = parser.parse_args(argv)
+    args.dry_run = getattr(args, "dry_run", False)
     return int(args.fn(args))
 
 
