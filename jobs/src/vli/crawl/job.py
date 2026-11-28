@@ -82,8 +82,13 @@ def crawler_site(
 
             for url in urls:
                 avant = connues.get(url, {})
+                # Page lue avant l'ajout des valeurs chiffrées (F5) : relecture complète, sans
+                # requête conditionnelle, pour compléter ses valeurs.
+                a_completer = bool(avant) and avant.get("valeurs") is None
                 rep = recup.get(
-                    url, etag=avant.get("etag"), last_modified=avant.get("last_modified")
+                    url,
+                    etag=None if a_completer else avant.get("etag"),
+                    last_modified=None if a_completer else avant.get("last_modified"),
                 )
                 if rep.non_modifie:
                     bilan.inchangees += 1
@@ -111,6 +116,14 @@ def crawler_site(
                 sha = hashlib.sha256(f"{page.titre or ''}\n{page.texte}".encode()).hexdigest()
                 if sha == avant.get("contenu_sha256"):
                     bilan.inchangees += 1
+                    if a_completer and not dry_run:
+                        # Contenu identique : pas de nouveau rattachement (ni d'appel payant),
+                        # seulement les valeurs chiffrées.
+                        scope.upsert(
+                            "client.client_page",
+                            [{**avant, "valeurs": valeurs_chiffrees(page.texte)}],
+                            key=("tenant_id", "site_id", "page_url"),
+                        )
                     continue
                 bilan.modifiees += 1
                 res = rattacher_page(

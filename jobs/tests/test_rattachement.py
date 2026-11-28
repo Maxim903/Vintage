@@ -408,3 +408,24 @@ def test_titre_modifie_relance_le_rattachement(tmp_path, monkeypatch):
     assert b.modifiees == 1
     (page,) = TenantScope(wh, A).select("client.client_page")
     assert page["titre"] == "Nouveau titre"
+
+
+def test_pages_anciennes_completees_avec_leurs_valeurs(tmp_path, monkeypatch):
+    """Page lue avant F5 (sans « valeurs ») : relue sans requête conditionnelle, complétée."""
+    wh = InMemoryWarehouse()
+    _corpus(wh)
+    site = SiteFactice(
+        {"https://a.fr/essai": _page("Essai de deux mois (L. 1221-19).")},
+        etags={"https://a.fr/essai": '"v1"'},
+    )
+    _crawler(wh, tmp_path, _site(A), site, "S1", monkeypatch)
+    (page,) = TenantScope(wh, A).select("client.client_page")
+    TenantScope(wh, A).upsert(
+        "client.client_page", [{**page, "valeurs": None}], key=("tenant_id", "site_id", "page_url")
+    )
+    nb_liens = len(TenantScope(wh, A).select("client.client_page_notion"))
+    b = _crawler(wh, tmp_path, _site(A), site, "S2", monkeypatch)
+    assert b.modifiees == 0  # contenu identique : pas de nouveau rattachement
+    (page,) = TenantScope(wh, A).select("client.client_page")
+    assert page["valeurs"] == ["2 mois"]
+    assert len(TenantScope(wh, A).select("client.client_page_notion")) == nb_liens

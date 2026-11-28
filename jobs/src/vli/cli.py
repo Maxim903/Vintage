@@ -101,6 +101,10 @@ def _llm(args: argparse.Namespace):  # type: ignore[no-untyped-def]
 
     if args.sans_llm:
         return None, None
+    if not os.environ.get("VLI_LLM_MODELE"):
+        # LLM non configuré dans l'environnement : citations explicites seulement.
+        journaliser("llm_non_configure", "WARNING", message="VLI_LLM_MODELE absent")
+        return None, None
     provider = VertexGeminiProvider.depuis_env(os.environ["VLI_PROJECT"])
     payant = getattr(args, "autoriser_appels_payants", False) and not args.dry_run
     if not payant:
