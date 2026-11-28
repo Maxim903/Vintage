@@ -28,7 +28,7 @@ export async function middleware(request: NextRequest) {
     data: { user },
   } = await supabase.auth.getUser();
   const chemin = request.nextUrl.pathname;
-  if (!user && !PUBLIQUES.some((p) => chemin.startsWith(p)) && !chemin.startsWith("/api/stripe")) {
+  if (!user && !PUBLIQUES.some((p) => chemin.startsWith(p)) && chemin !== "/api/stripe/webhook") {
     const url = request.nextUrl.clone();
     url.pathname = "/connexion";
     return NextResponse.redirect(url);
