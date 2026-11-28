@@ -17,7 +17,11 @@ from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 
-from vli.corpus.changements import Changement, detecter
+from vli.corpus.changements import (
+    Changement,
+    CorrectionEnPlace,
+    detecter,
+)
 from vli.corpus.legi_xml import CODE_DU_TRAVAIL, VersionArticle, dans_perimetre, lire_article
 from vli.corpus.source_dila import fichiers_articles, suppressions
 from vli.journal import journaliser
@@ -37,6 +41,7 @@ class BilanLot:
     versions_perimetre: int = 0
     changements: list[Changement] = field(default_factory=list)
     suppressions: int = 0
+    corrections: list[CorrectionEnPlace] = field(default_factory=list)
     deja_traite: bool = False
 
 
@@ -151,6 +156,15 @@ def traiter_increment(
         bilan.deja_traite = True
         return bilan
 
+    for corr in bilan.corrections:
+        journaliser(
+            "correction_en_place",
+            "WARNING",
+            version_id=corr.version_id,
+            num=corr.num,
+            increment=inc.nom,
+            diff=corr.diff_unifie[:2000],
+        )
     for c in bilan.changements:
         journaliser(
             "changement_article",
