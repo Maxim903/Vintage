@@ -107,6 +107,16 @@ def _increment() -> bytes:
     )
 
 
+@pytest.fixture(autouse=True)
+def date_du_jour_figee(monkeypatch):  # type: ignore[no-untyped-def]
+    """Le job date ses écritures et choisit la version en vigueur avec ``utcnow()`` : la date
+    est figée au lendemain de l'incrément d'exemple pour que les tests ne dépendent pas du
+    jour où ils tournent (la v2 de L1221-19 entre en vigueur le 1er janvier 2027)."""
+    from datetime import UTC, datetime
+
+    monkeypatch.setattr("vli.corpus.job.utcnow", lambda: datetime(2026, 11, 28, 4, 0, tzinfo=UTC))
+
+
 @pytest.fixture()
 def source() -> SourceFactice:
     s = SourceFactice()
