@@ -99,13 +99,24 @@ class DepotSitesSupabase:
             if t.get("resilie_le")
         ]
 
-    def connexions_du_tenant(self, tenant_id: str) -> list[dict[str, str]]:
+    def connexions_du_tenant(self, tenant_id: str) -> list[dict[str, str | None]]:
         tid = urllib.parse.quote(tenant_id)
         return [
-            {k: str(v) for k, v in c.items()}
+            {k: None if v is None else str(v) for k, v in c.items()}
             for c in self._get(
                 f"/rest/v1/connexions_search_console?tenant_id=eq.{tid}&revoque_le=is.null"
-                "&select=id,secret_ref",
+                "&select=id,secret_ref,compte_google",
+                "id",
+            )
+        ]
+
+    def comptes_google_actifs_hors(self, tenant_id: str) -> list[str | None]:
+        tid = urllib.parse.quote(tenant_id)
+        return [
+            None if c.get("compte_google") is None else str(c["compte_google"])
+            for c in self._get(
+                f"/rest/v1/connexions_search_console?tenant_id=neq.{tid}&revoque_le=is.null"
+                "&select=id,compte_google",
                 "id",
             )
         ]

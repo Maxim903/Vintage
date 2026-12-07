@@ -1,7 +1,9 @@
 """Suppression complète des données d'un client à la résiliation (§16).
 
 Déroulé, pour chaque tenant résilié depuis plus que le délai de grâce :
-1. connexions Search Console : jeton révoqué chez Google et secret supprimé ;
+1. connexions Search Console : secret supprimé, et jeton révoqué chez Google sauf si une
+   connexion active d'un autre client dépend de la même autorisation Google (la révocation
+   couperait tout le compte Google) ;
 2. BigQuery : toutes les lignes du tenant dans le dataset ``client`` ;
 3. stockage : pages HTML archivées du tenant (bucket « clients », sans verrou de rétention) ;
 4. Supabase : suppression du tenant (cascade : membres, sites, statuts, quotas,
@@ -42,9 +44,22 @@ class TenantResilie:
 class DepotRgpd(Protocol):
     def tenants_resilies(self) -> list[TenantResilie]: ...
 
-    def connexions_du_tenant(self, tenant_id: str) -> list[dict[str, str]]: ...
+    def connexions_du_tenant(self, tenant_id: str) -> list[dict[str, str | None]]: ...
+
+    def comptes_google_actifs_hors(self, tenant_id: str) -> list[str | None]:
+        """Comptes Google des connexions actives des AUTRES tenants (``None`` : inconnu)."""
+        ...
 
     def supprimer_tenant(self, tenant_id: str) -> None: ...
+
+
+def revocation_google_possible(compte: str | None, autres_actifs: list[str | None]) -> bool:
+    """Même règle que l'application : révoquer chez Google révoque toute l'autorisation du
+    compte Google ; on ne le fait que si aucune autre connexion active n'en dépend. Compte
+    inconnu : seulement s'il n'existe aucune autre connexion active."""
+    if compte is None:
+        return not autres_actifs
+    return not any(a is None or a == compte for a in autres_actifs)
 
 
 @dataclass
@@ -59,7 +74,7 @@ def purger(
     depot: DepotRgpd,
     supprimer_bigquery: Callable[[str, list[str]], int],
     stockage_clients: StockageBrut,
-    revoquer_jeton: Callable[[dict[str, str]], None],
+    revoquer_jeton: Callable[[dict[str, str | None], bool], None],
     *,
     maintenant: datetime | None = None,
     delai: timedelta = DELAI_DE_GRACE,
@@ -74,8 +89,10 @@ def purger(
         bilan.tenants.append(t.id)
         if dry_run:
             continue
-        for c in depot.connexions_du_tenant(t.id):
-            revoquer_jeton(c)
+        connexions = depot.connexions_du_tenant(t.id)
+        autres = depot.comptes_google_actifs_hors(t.id) if connexions else []
+        for c in connexions:
+            revoquer_jeton(c, revocation_google_possible(c.get("compte_google"), autres))
             bilan.jetons_revoques += 1
         bilan.lignes_bigquery += supprimer_bigquery(t.id, TABLES_CLIENT)
         bilan.objets_stockage += stockage_clients.supprimer_prefixe(f"clients/{t.id}/")

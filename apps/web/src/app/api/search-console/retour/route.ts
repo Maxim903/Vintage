@@ -4,17 +4,22 @@ import { lireSigne } from "@/lib/cookie-signe";
 import {
   COOKIE_GSC,
   choisirPropriete,
+  compteGoogle,
   porteeAcceptable,
   verifierRetour,
   type CookieDemande,
 } from "@/lib/searchconsole";
-import { deposerJeton, supprimerJeton } from "@/lib/server/coffre-jetons";
+import { deposerJeton, lireJeton, supprimerJeton } from "@/lib/server/coffre-jetons";
+import { revocationGoogleSansImpact } from "@/lib/server/connexions-gsc";
 import { exiger } from "@/lib/server/env";
 import { echangerCode, listerProprietes, revoquerChezGoogle } from "@/lib/server/google-oauth";
 import { supabaseService } from "@/lib/server/supabase-service";
 import { tenantCourant } from "@/lib/server/tenant";
 
 export const dynamic = "force-dynamic";
+
+/** Identifiant qu'aucune connexion ne porte : « toutes les connexions actives comptent ». */
+const AUCUNE_CONNEXION = "00000000-0000-0000-0000-000000000000";
 
 /** Retour de Google : vérifications, chiffrement du jeton, enregistrement de la connexion. */
 export async function GET(request: NextRequest) {
@@ -42,12 +47,22 @@ export async function GET(request: NextRequest) {
     `${base}/api/search-console/retour`,
   ).catch(() => null);
   if (!jetons?.refresh_token) return fin("echec");
+  const refresh = jetons.refresh_token;
+  const compte = compteGoogle(jetons.id_token);
+  const service = supabaseService();
+  // Jeton abandonné : révoqué chez Google, sauf si d'autres connexions actives du même
+  // compte Google en dépendent (la révocation couperait toute l'autorisation du compte).
+  const abandonner = async () => {
+    const sansImpact = await revocationGoogleSansImpact(service, compte, AUCUNE_CONNEXION).catch(
+      () => false,
+    );
+    if (sansImpact) await revoquerChezGoogle(refresh).catch(() => undefined);
+  };
   if (!porteeAcceptable(jetons.scope)) {
-    await revoquerChezGoogle(jetons.refresh_token);
+    await abandonner();
     return fin("portee");
   }
 
-  const service = supabaseService();
   const { data: site } = await service
     .from("sites")
     .select("id, url_racine")
@@ -58,30 +73,41 @@ export async function GET(request: NextRequest) {
     ? choisirPropriete(await listerProprietes(jetons.access_token), site.url_racine)
     : null;
   if (!site || !propriete) {
-    await revoquerChezGoogle(jetons.refresh_token);
+    await abandonner();
     return fin("propriete");
   }
 
-  // Remplace une éventuelle connexion précédente du site : son secret est supprimé. L'ancien
-  // jeton n'est PAS révoqué chez Google : la révocation porte sur toute l'autorisation du
-  // compte Google, elle invaliderait aussi le jeton qui vient d'être obtenu.
+  // Remplace une éventuelle connexion précédente du site : son secret est supprimé, et son
+  // jeton révoqué chez Google si plus aucune connexion n'en dépend. Même compte Google que
+  // la nouvelle connexion : pas de révocation, elle invaliderait le jeton qui vient d'arriver.
   const { data: ancienne } = await service
     .from("connexions_search_console")
-    .select("id, secret_ref, revoque_le")
+    .select("id, secret_ref, revoque_le, compte_google")
     .eq("site_id", site.id)
     .maybeSingle();
   if (ancienne) {
     if (!ancienne.revoque_le && ancienne.secret_ref.includes("/secrets/gsc-")) {
+      const ancienCompte = (ancienne.compte_google as string | null) ?? null;
+      if (ancienCompte !== null && ancienCompte !== compte) {
+        const sansImpact = await revocationGoogleSansImpact(service, ancienCompte, ancienne.id).catch(
+          () => false,
+        );
+        if (sansImpact) {
+          await lireJeton(ancienne.secret_ref, ancienne.id)
+            .then(revoquerChezGoogle)
+            .catch(() => undefined); // le secret est détruit dans tous les cas
+        }
+      }
       await supprimerJeton(ancienne.secret_ref).catch(() => undefined);
     }
     await service.from("connexions_search_console").delete().eq("id", ancienne.id);
   }
 
   const id = randomUUID();
-  const reference = await deposerJeton(id, jetons.refresh_token).catch(() => null);
+  const reference = await deposerJeton(id, refresh).catch(() => null);
   if (!reference) {
     // Jeton non conservé : il est révoqué plutôt que laissé valide chez Google.
-    await revoquerChezGoogle(jetons.refresh_token).catch(() => undefined);
+    await abandonner();
     return fin("echec");
   }
   const { error } = await service.from("connexions_search_console").insert({
@@ -89,11 +115,12 @@ export async function GET(request: NextRequest) {
     tenant_id: demande.tenantId,
     site_id: site.id,
     propriete_gsc: propriete,
+    compte_google: compte,
     secret_ref: reference,
   });
   if (error) {
     await supprimerJeton(reference).catch(() => undefined);
-    await revoquerChezGoogle(jetons.refresh_token);
+    await abandonner();
     return fin("echec");
   }
   return fin("ok");

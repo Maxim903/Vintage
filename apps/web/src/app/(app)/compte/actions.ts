@@ -10,6 +10,7 @@ import { modeDemo } from "@/lib/server/demo";
 import { envServeur, exiger } from "@/lib/server/env";
 import { stripe } from "@/lib/server/stripe";
 import { supabaseServeur } from "@/lib/server/supabase";
+import { revocationGoogleSansImpact } from "@/lib/server/connexions-gsc";
 import { supabaseService } from "@/lib/server/supabase-service";
 import { tenantCourant } from "@/lib/server/tenant";
 
@@ -188,7 +189,7 @@ export async function revoquerSearchConsole(form: FormData): Promise<void> {
   const service = supabaseService();
   const { data: c } = await service
     .from("connexions_search_console")
-    .select("id, secret_ref, revoque_le")
+    .select("id, secret_ref, revoque_le, compte_google")
     .eq("id", id)
     .eq("tenant_id", ctx.tenantId) // jamais la connexion d'un autre client
     .maybeSingle();
@@ -196,12 +197,21 @@ export async function revoquerSearchConsole(form: FormData): Promise<void> {
   // Le secret n'est détruit qu'une fois la révocation obtenue chez Google : détruit avant,
   // il ne permettrait plus jamais de révoquer un jeton resté valide. En cas d'échec, la
   // connexion reste intacte et l'utilisateur peut réessayer.
+  // Révoquer chez Google couperait toutes les connexions du même compte Google (y compris
+  // celles d'autres sites) : dans ce cas, seul notre secret est détruit.
+  const chezGoogle = await revocationGoogleSansImpact(
+    service,
+    (c.compte_google as string | null) ?? null,
+    c.id,
+  );
   let revoque = true;
-  try {
-    await revoquerChezGoogle(await lireJeton(c.secret_ref, c.id));
-  } catch (e) {
-    // Secret déjà supprimé : plus aucun jeton à révoquer de notre côté.
-    revoque = secretIntrouvable(e);
+  if (chezGoogle) {
+    try {
+      await revoquerChezGoogle(await lireJeton(c.secret_ref, c.id));
+    } catch (e) {
+      // Secret déjà supprimé : plus aucun jeton à révoquer de notre côté.
+      revoque = secretIntrouvable(e);
+    }
   }
   if (!revoque) redirect("/compte?gsc=echec_revocation");
   await supprimerJeton(c.secret_ref).catch((e) => {
@@ -214,5 +224,5 @@ export async function revoquerSearchConsole(form: FormData): Promise<void> {
     .eq("tenant_id", ctx.tenantId);
   if (error) throw new Error("Enregistrement de la révocation impossible");
   revalidatePath("/compte");
-  redirect("/compte?gsc=revoque");
+  redirect(chezGoogle ? "/compte?gsc=revoque" : "/compte?gsc=revoque_partage");
 }

@@ -50,6 +50,11 @@ export interface ConnexionGsc {
 export const MESSAGES_GSC: Record<string, { texte: string; erreur: boolean }> = {
   ok: { texte: "Search Console connectée (lecture seule). Le trafic sera récupéré cette nuit.", erreur: false },
   revoque: { texte: "Accès Search Console révoqué et jeton supprimé.", erreur: false },
+  revoque_partage: {
+    texte:
+      "Connexion supprimée et jeton détruit. L'autorisation Google est conservée car d'autres sites l'utilisent avec le même compte Google.",
+    erreur: false,
+  },
   echec_revocation: {
     texte: "Google n'a pas confirmé la révocation : l'accès est conservé. Réessayez dans quelques instants.",
     erreur: true,

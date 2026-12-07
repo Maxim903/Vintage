@@ -21,6 +21,7 @@ export async function echangerCode(code: string, verifier: string, redirectUri: 
     access_token: string;
     refresh_token?: string;
     scope?: string;
+    id_token?: string;
   };
 }
 

@@ -61,7 +61,7 @@ def rgpd_purger(args: argparse.Namespace) -> int:
         DepotSitesSupabase.depuis_env(),
         lambda t, tables: supprimer_tenant_bigquery(wh, t, tables),
         _stockage_clients(),
-        lambda c: revoquer_connexion(c, cle),
+        lambda c, chez_google: revoquer_connexion(c, cle, chez_google),
         dry_run=args.dry_run,
     )
     journaliser(
