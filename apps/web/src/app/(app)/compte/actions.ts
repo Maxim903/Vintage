@@ -72,11 +72,16 @@ export async function supprimerSite(form: FormData): Promise<void> {
 
 async function resilierAbonnementsDuSite(tenantId: string, siteId: string): Promise<void> {
   const service = supabaseService();
-  const [{ data: client }, { data: enBase }] = await Promise.all([
+  const [{ data: client, error: e1 }, { data: enBase, error: e2 }] = await Promise.all([
     service.from("clients_stripe").select("stripe_customer_id").eq("tenant_id", tenantId).maybeSingle(),
     service.from("abonnements").select("stripe_subscription_id").eq("tenant_id", tenantId).eq("site_id", siteId),
   ]);
-  if (!client?.stripe_customer_id) return; // jamais passé par le Checkout : rien à résilier
+  // En cas de doute, le site est conservé : aucune suppression sur une lecture en échec.
+  if (e1 || e2) throw new Error("Lecture de la facturation impossible");
+  // Client pas encore lié (jamais abonné, ou Checkout dont le webhook n'est pas arrivé) :
+  // rien à résilier ici ; un abonnement qui arriverait ensuite pour ce site supprimé est
+  // résilié à la réception du webhook (voir traiterEvenement).
+  if (!client?.stripe_customer_id) return;
   const chezStripe: Stripe.Subscription[] = [];
   for await (const a of stripe().subscriptions.list({ customer: client.stripe_customer_id, status: "all" })) {
     chezStripe.push(a);

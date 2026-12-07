@@ -43,6 +43,14 @@ class DepotMemoire implements DepotFacturation {
   async lierClient(t: string, c: string) {
     this.clients.set(t, c);
   }
+  sitesSupprimes = new Set<string>();
+  resilies: string[] = [];
+  async siteExiste(site: string) {
+    return !this.sitesSupprimes.has(site);
+  }
+  async resilierChezStripe(id: string) {
+    this.resilies.push(id);
+  }
   async appliquerAbonnement(p: ParamsAbonnement) {
     if (this.echouer) throw new Error("base indisponible");
     const avant = this.abonnements.get(p.subscription);
@@ -83,6 +91,23 @@ describe("webhooks Stripe", () => {
     expect(d.traites.has("evt_3")).toBe(false);
     d.echouer = false;
     expect((await traiterEvenement(e, d)).statut).toBe("traite");
+  });
+
+  it("abonnement arrivé après la suppression de son site : résilié chez Stripe", async () => {
+    const d = new DepotMemoire();
+    d.sitesSupprimes.add(S);
+    const r = await traiterEvenement(evt("evt_9", "customer.subscription.created", 100, abo("active")), d);
+    expect(r.statut).toBe("traite");
+    expect(d.resilies).toEqual(["sub_1"]);
+    // La résiliation elle-même (statut canceled) n'en déclenche pas une autre.
+    await traiterEvenement(evt("evt_10", "customer.subscription.deleted", 200, abo("canceled")), d);
+    expect(d.resilies).toEqual(["sub_1"]);
+  });
+
+  it("abonnement d'un site existant : jamais résilié", async () => {
+    const d = new DepotMemoire();
+    await traiterEvenement(evt("evt_11", "customer.subscription.created", 100, abo("active")), d);
+    expect(d.resilies).toEqual([]);
   });
 
   it("Checkout : lie le client Stripe au tenant des métadonnées serveur", async () => {

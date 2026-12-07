@@ -52,6 +52,10 @@ export interface DepotFacturation {
   marquerTraite(eventId: string): Promise<void>;
   lierClient(tenant: string, customer: string): Promise<void>;
   appliquerAbonnement(p: ParamsAbonnement): Promise<boolean>;
+  /** Le site existe-t-il encore (tous tenants confondus) ? */
+  siteExiste(site: string): Promise<boolean>;
+  /** Résiliation immédiate chez Stripe (idempotente). */
+  resilierChezStripe(subscription: string): Promise<void>;
 }
 
 export type Resultat =
@@ -86,6 +90,9 @@ export function mapperAbonnement(abo: AbonnementStripe, evenementCree: number): 
   };
 }
 
+/** Statuts d'un abonnement qui facture ou va facturer. */
+const EN_COURS = new Set(["active", "trialing", "past_due", "incomplete", "unpaid", "paused"]);
+
 const EVENEMENTS_ABONNEMENT = new Set([
   "customer.subscription.created",
   "customer.subscription.updated",
@@ -112,12 +119,18 @@ export async function traiterEvenement(
       resultat = { statut: "traite", detail: "client lié" };
     }
   } else if (EVENEMENTS_ABONNEMENT.has(evt.type)) {
-    const applique = await depot.appliquerAbonnement(
-      mapperAbonnement(evt.data.object as AbonnementStripe, evt.created),
-    );
-    resultat = applique
-      ? { statut: "traite", detail: "abonnement mis à jour" }
-      : { statut: "ignore", detail: "événement plus ancien que l'état connu" };
+    const params = mapperAbonnement(evt.data.object as AbonnementStripe, evt.created);
+    // Site supprimé pendant que le paiement se finalisait (Checkout terminé, webhook pas
+    // encore reçu) : l'abonnement est résilié plutôt que de facturer un site disparu.
+    const orphelin =
+      params.site !== null && EN_COURS.has(params.statut) && !(await depot.siteExiste(params.site));
+    if (orphelin) await depot.resilierChezStripe(params.subscription);
+    const applique = await depot.appliquerAbonnement(params);
+    resultat = orphelin
+      ? { statut: "traite", detail: "abonnement d'un site supprimé : résilié" }
+      : applique
+        ? { statut: "traite", detail: "abonnement mis à jour" }
+        : { statut: "ignore", detail: "événement plus ancien que l'état connu" };
   } else {
     resultat = { statut: "ignore", detail: `type non géré : ${evt.type}` };
   }

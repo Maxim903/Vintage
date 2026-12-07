@@ -9,7 +9,7 @@ import {
   verifierRetour,
   type CookieDemande,
 } from "@/lib/searchconsole";
-import { deposerJeton, lireJeton, supprimerJeton } from "@/lib/server/coffre-jetons";
+import { deposerJeton, lireJeton, secretIntrouvable, supprimerJeton } from "@/lib/server/coffre-jetons";
 import { revocationGoogleSansImpact } from "@/lib/server/connexions-gsc";
 import { exiger } from "@/lib/server/env";
 import { echangerCode, listerProprietes, revoquerChezGoogle } from "@/lib/server/google-oauth";
@@ -93,9 +93,16 @@ export async function GET(request: NextRequest) {
           () => false,
         );
         if (sansImpact) {
-          await lireJeton(ancienne.secret_ref, ancienne.id)
+          const revoque = await lireJeton(ancienne.secret_ref, ancienne.id)
             .then(revoquerChezGoogle)
-            .catch(() => undefined); // le secret est détruit dans tous les cas
+            .then(() => true)
+            .catch((e: unknown) => secretIntrouvable(e)); // secret déjà absent : rien à révoquer
+          if (!revoque) {
+            // Ancienne connexion conservée intacte (révocation possible plus tard) ; la
+            // nouvelle est abandonnée : l'utilisateur réessaiera.
+            await abandonner();
+            return fin("echec_revocation");
+          }
         }
       }
       await supprimerJeton(ancienne.secret_ref).catch(() => undefined);
