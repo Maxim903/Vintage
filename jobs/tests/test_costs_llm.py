@@ -143,3 +143,23 @@ def test_plafond_du_lot_suit_la_depense_reelle():
     with pytest.raises(BudgetDepasse):
         executer_tache(guard, llm, TACHE, {"texte": "c"})
     assert llm.appels == 2
+
+
+def test_cache_jamais_partage_entre_clients():
+    wh = InMemoryWarehouse()
+    llm = FakeLlmProvider(lambda r: json.dumps({"notions": ["période d'essai"], "confiance": 0.9}))
+    for tenant in ("A", "B", "A"):
+        executer_tache(_guard(wh), llm, TACHE, {"texte": "Même page reprise"}, tenant_id=tenant)
+    assert llm.appels == 2  # un appel par client, le second passage de A vient du cache
+    assert sorted(r["tenant_id"] for r in wh.select("ops.fait_cout_api")) == ["A", "B"]
+
+
+def test_cle_du_corpus_partage_inchangee():
+    import hashlib
+
+    from vli.providers.base import PaidRequest, canonical_json
+
+    # Sans tenant (corpus public), la clé ne change pas : le cache existant reste valable.
+    r = PaidRequest("p", "op", {"x": 1})
+    assert r.key() == hashlib.sha256(canonical_json(["p", "op", {"x": 1}]).encode()).hexdigest()
+    assert r.key() != PaidRequest("p", "op", {"x": 1}, tenant_id="A").key()
