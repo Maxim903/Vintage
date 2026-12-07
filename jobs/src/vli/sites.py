@@ -50,7 +50,25 @@ class DepotSitesSupabase:
             entetes["Authorization"] = f"Bearer {self.cle_service}"
         return entetes
 
-    def _get(self, chemin: str) -> list[dict[str, object]]:
+    TAILLE_PAGE = 1000
+
+    def _get(self, chemin: str, ordre: str) -> list[dict[str, object]]:
+        """Toutes les lignes, page par page : Supabase plafonne chaque réponse (``max_rows``,
+        1 000 par défaut) et tronquerait sans le dire une lecture d'un seul tenant.
+        ``ordre`` (colonnes uniques) rend la pagination stable."""
+        sep = "&" if "?" in chemin else "?"
+        out: list[dict[str, object]] = []
+        while True:
+            page = self._get_page(
+                f"{chemin}{sep}order={ordre}&limit={self.TAILLE_PAGE}&offset={len(out)}"
+            )
+            out.extend(page)
+            # Arrêt sur une page vide : une page courte peut venir d'un plafond serveur
+            # inférieur à TAILLE_PAGE.
+            if not page:
+                return out
+
+    def _get_page(self, chemin: str) -> list[dict[str, object]]:
         if not self.url.startswith("https://"):
             raise ValueError("SUPABASE_URL doit être en https")
         req = urllib.request.Request(  # noqa: S310 (https vérifié)
@@ -77,7 +95,7 @@ class DepotSitesSupabase:
     def tenants_resilies(self) -> list[TenantResilie]:
         return [
             TenantResilie(str(t["id"]), datetime.fromisoformat(str(t["resilie_le"])))
-            for t in self._get("/rest/v1/tenants?statut=eq.resilie&select=id,resilie_le")
+            for t in self._get("/rest/v1/tenants?statut=eq.resilie&select=id,resilie_le", "id")
             if t.get("resilie_le")
         ]
 
@@ -87,7 +105,8 @@ class DepotSitesSupabase:
             {k: str(v) for k, v in c.items()}
             for c in self._get(
                 f"/rest/v1/connexions_search_console?tenant_id=eq.{tid}&revoque_le=is.null"
-                "&select=id,secret_ref"
+                "&select=id,secret_ref",
+                "id",
             )
         ]
 
@@ -98,36 +117,44 @@ class DepotSitesSupabase:
     def destinataires(self) -> dict[str, list[str]]:
         """Adresses des membres de chaque tenant actif (fonction réservée au rôle service)."""
         par_tenant: dict[str, list[str]] = {}
-        for r in self._get("/rest/v1/rpc/destinataires_alertes"):
+        for r in self._get("/rest/v1/rpc/destinataires_alertes", "tenant_id,email"):
             par_tenant.setdefault(str(r["tenant_id"]), []).append(str(r["email"]))
         return par_tenant
 
     def connexions_search_console(self) -> list[dict[str, object]]:
         return self._get(
             "/rest/v1/connexions_search_console?revoque_le=is.null"
-            "&select=id,tenant_id,site_id,propriete_gsc,secret_ref"
+            "&select=id,tenant_id,site_id,propriete_gsc,secret_ref",
+            "id",
         )
 
     def statuts_alertes(self) -> list[dict[str, object]]:
-        return self._get("/rest/v1/alertes_statut?select=tenant_id,alerte_id,statut,maj_le")
+        return self._get(
+            "/rest/v1/alertes_statut?select=tenant_id,alerte_id,statut,maj_le",
+            "tenant_id,alerte_id",
+        )
 
     def sites_actifs(self) -> list[Site]:
         sites = self._get(
             "/rest/v1/sites?actif=eq.true&select=id,tenant_id,url_racine,sitemap_url,"
-            "tenants!inner(statut)&tenants.statut=eq.actif"
+            "tenants!inner(statut)&tenants.statut=eq.actif",
+            "id",
         )
         # Seuls les sites couverts par un abonnement en cours sont crawlés (un abonnement par site).
         payes = {
             str(a["site_id"])
             for a in self._get(
-                "/rest/v1/abonnements?select=site_id&statut=in.(active,trialing,past_due)"
+                "/rest/v1/abonnements?select=site_id&statut=in.(active,trialing,past_due)",
+                "stripe_subscription_id",
             )
             if a.get("site_id")
         }
         sites = [s for s in sites if str(s["id"]) in payes]
         quotas = {
             str(q["tenant_id"]): q
-            for q in self._get("/rest/v1/quotas?select=tenant_id,pages_max,budget_llm_eur_mois")
+            for q in self._get(
+                "/rest/v1/quotas?select=tenant_id,pages_max,budget_llm_eur_mois", "tenant_id"
+            )
         }
         out = []
         for s in sites:

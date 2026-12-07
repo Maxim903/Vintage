@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { aplatir, dateFr, estFuture, filtrer, fusionner, type AlerteBrute, type Statut } from "../src/lib/alertes";
+import { aplatir, dateFr, estFuture, filtrer, fusionner, lots, type AlerteBrute, type Statut } from "../src/lib/alertes";
 import { preparerRequeteMarts } from "../src/lib/server/requete-marts";
 
 const base: AlerteBrute = {
@@ -61,5 +61,16 @@ describe("preparerRequeteMarts", () => {
     expect(r.params.ids).toEqual(["a", "b"]);
     // @ts-expect-error colonne hors liste blanche
     expect(() => preparerRequeteMarts("vli-dev", "changement_article", "x; DROP", [])).toThrow();
+  });
+});
+
+describe("lots", () => {
+  it("couvre tous les éléments, dans l'ordre, sans dépasser la taille", () => {
+    const ids = Array.from({ length: 2000 }, (_, i) => `id${i}`);
+    const l = lots(ids, 200);
+    expect(l).toHaveLength(10);
+    expect(l.every((x) => x.length <= 200)).toBe(true);
+    expect(l.flat()).toEqual(ids);
+    expect(lots([], 200)).toEqual([]);
   });
 });
