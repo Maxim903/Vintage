@@ -95,3 +95,11 @@ export function aplatir<T>(ligne: Record<string, unknown>): T {
 export function nombreFr(n: number): string {
   return n.toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
+
+/** Découpe une liste en lots de taille bornée (requêtes `in (…)` de longueur maîtrisée). */
+export function lots<T>(items: readonly T[], taille: number): T[][] {
+  if (taille < 1) throw new Error("Taille de lot invalide");
+  const out: T[][] = [];
+  for (let i = 0; i < items.length; i += taille) out.push(items.slice(i, i + taille));
+  return out;
+}

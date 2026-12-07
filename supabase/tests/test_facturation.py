@@ -169,3 +169,14 @@ def test_quota_d_un_autre_tenant_illisible(db, t):
     b = _creer(db, "beta")
     en_tant_que(db, t.user)
     assert db.execute("select public.sites_autorises(%s)", (b.id,)).fetchone()[0] is None
+
+
+def test_abonnement_d_un_site_supprime_reste_applicable(db, t):
+    _service(db)
+    db.execute(ABO, ("sub_z", t.id, t.site, "active", 1))
+    db.execute("reset role")
+    db.execute("delete from sites where id = %s", (t.site,))
+    _service(db)
+    # La résiliation d'un abonnement dont le site a été supprimé est enregistrée.
+    assert db.execute(ABO, ("sub_z", t.id, t.site, "canceled", 2)).fetchone()[0]
+    assert _statut(db, "sub_z") == "canceled"

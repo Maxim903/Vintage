@@ -18,6 +18,7 @@ Chaque décision porte un statut : **Validée** (tranchée par le porteur du pro
 | Q5 | Région Supabase | Paris (eu-west-3) | Provisoire | 2026-11-28 |
 | Q6 | Site de démonstration | Site de test construit pour la tranche verticale, puis un site réel du segment 1 | Provisoire | 2026-11-28 |
 | Q8 | Suppression des données à la résiliation | Purge complète 30 jours après la résiliation (délai de grâce pour un réabonnement) : BigQuery client, pages archivées, jetons Search Console, puis Supabase. Factures Stripe conservées (obligations comptables) | Provisoire | 2026-11-28 |
+| Q9 | Portées OAuth Search Console | `webmasters.readonly` (lecture seule) plus `openid` (identifiant opaque du compte Google, sans e-mail ni profil, stocké dans `compte_google`). Révoquer un jeton chez Google révoque toute l'autorisation du compte : la révocation n'a lieu que si aucune autre connexion active n'utilise ce compte, sinon seul notre secret est détruit. Toute autre portée est refusée | Provisoire | 2026-12-07 |
 | Q7 | Durées de conservation | Pages crawlées : durée de l'abonnement ; Search Console : 16 mois ; journaux : 13 mois | Provisoire | 2026-11-28 |
 
 ## Points ouverts

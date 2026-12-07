@@ -14,12 +14,13 @@ from __future__ import annotations
 
 import tempfile
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
 from vli.corpus.changements import (
     Changement,
     CorrectionEnPlace,
+    corrections_en_place,
     detecter,
 )
 from vli.corpus.legi_xml import CODE_DU_TRAVAIL, VersionArticle, dans_perimetre, lire_article
@@ -49,6 +50,18 @@ def _iso(d: date | None) -> str | None:
     return d.isoformat() if d else None
 
 
+def _date(v: object) -> date | None:
+    """Date lue dans l'entrepôt : BigQuery renvoie des ``date`` pour les colonnes DATE,
+    l'entrepôt en mémoire des chaînes ISO."""
+    if v is None or v == "":
+        return None
+    if isinstance(v, datetime):
+        return v.date()
+    if isinstance(v, date):
+        return v
+    return date.fromisoformat(str(v)[:10])
+
+
 def charger_etat(wh: Warehouse) -> dict[str, VersionArticle]:
     etat: dict[str, VersionArticle] = {}
     for r in wh.select("staging.article_version"):
@@ -58,8 +71,8 @@ def charger_etat(wh: Warehouse) -> dict[str, VersionArticle]:
             texte_id=r["texte_id"],
             num=r.get("num"),
             etat=r["etat"],
-            date_debut=date.fromisoformat(r["date_debut"]) if r.get("date_debut") else None,
-            date_fin=date.fromisoformat(r["date_fin"]) if r.get("date_fin") else None,
+            date_debut=_date(r.get("date_debut")),
+            date_fin=_date(r.get("date_fin")),
             texte_html=r.get("texte_html") or "",
             chemin_section=tuple((r.get("chemin_section") or "").split(SEP_SECTION))
             if r.get("chemin_section")
@@ -70,9 +83,9 @@ def charger_etat(wh: Warehouse) -> dict[str, VersionArticle]:
 
 def derniere_date_traitee(wh: Warehouse) -> date | None:
     dates = [
-        date.fromisoformat(r["date_publication"])
+        d
         for r in wh.select("raw.legi_increment")
-        if lot_deja_reussi(wh, JOB, r["nom"])
+        if lot_deja_reussi(wh, JOB, r["nom"]) and (d := _date(r["date_publication"])) is not None
     ]
     return max(dates, default=None)
 
@@ -125,6 +138,9 @@ def traiter_increment(
 
             etat = charger_etat(wh)
             bilan.changements = detecter(etat, versions, inc.date_publication, complet=inc.complet)
+            # Rédaction d'une version connue corrigée sans nouvel identifiant : pas d'alerte
+            # client, mais signalement pour revue humaine (journal, après le lot).
+            bilan.corrections = corrections_en_place(etat, versions)
             ctx.nb_lignes = len(versions)
             ctx.details = {"changements": len(bilan.changements)}
             if dry_run:
@@ -226,19 +242,35 @@ def _ecrire_etat(wh: Warehouse, versions: list[VersionArticle], inc: str, mainte
         ],
         key=("version_id",),
     )
-    # Version courante de chaque article : la plus récente déjà entrée en vigueur,
-    # à défaut la plus récente connue.
+    actualiser_versions_courantes(wh, maintenant, {v.article_id for v in versions})
+
+
+def actualiser_versions_courantes(
+    wh: Warehouse, maintenant: str, articles: set[str] | None = None
+) -> int:
+    """Met à jour ``marts.dim_article`` : la version courante d'un article est la plus récente
+    déjà entrée en vigueur, à défaut la plus récente connue.
+
+    ``articles`` vaut ``None`` pour réexaminer tout le corpus : c'est ce qui fait entrer en
+    vigueur, le jour venu, une réforme publiée à l'avance (état VIGUEUR_DIFF) sans que la DILA
+    republie l'article. Seules les lignes qui changent sont écrites ; renvoie leur nombre.
+    """
     etat = charger_etat(wh)
     aujourd_hui = date.fromisoformat(maintenant[:10])
     par_article: dict[str, list[VersionArticle]] = {}
     for v in etat.values():
-        par_article.setdefault(v.article_id, []).append(v)
-    touches = {v.article_id for v in versions}
+        if articles is None or v.article_id in articles:
+            par_article.setdefault(v.article_id, []).append(v)
+    connues = {
+        r["article_id"]: r.get("version_courante_id") for r in wh.select("marts.dim_article")
+    }
     lignes = []
-    for aid in touches:
-        vs = sorted(par_article.get(aid, []), key=lambda x: x.date_debut or date.min)
+    for aid, vs in par_article.items():
+        vs = sorted(vs, key=lambda x: x.date_debut or date.min)
         en_vigueur = [x for x in vs if x.date_debut is None or x.date_debut <= aujourd_hui]
         courante = (en_vigueur or vs)[-1]
+        if articles is None and connues.get(aid) == courante.version_id:
+            continue
         lignes.append(
             {
                 "article_id": aid,
@@ -255,7 +287,9 @@ def _ecrire_etat(wh: Warehouse, versions: list[VersionArticle], inc: str, mainte
                 "maj_le": maintenant,
             }
         )
-    wh.upsert("marts.dim_article", lignes, key=("article_id",))
+    if lignes:
+        wh.upsert("marts.dim_article", lignes, key=("article_id",))
+    return len(lignes)
 
 
 def _ecrire_changements(
@@ -303,4 +337,10 @@ def corpus_quotidien(
         bilan = traiter_increment(wh, stockage, source, inc, dry_run=dry_run)
         if not bilan.deja_traite:  # lot déjà réussi : écarté avant tout téléchargement
             bilans.append(bilan)
+    if not dry_run:
+        # Chaque jour, même sans livraison : les réformes dont la date d'effet est atteinte
+        # deviennent la version courante de leur article.
+        n = actualiser_versions_courantes(wh, utcnow().isoformat())
+        if n:
+            journaliser("versions_courantes_actualisees", articles=n)
     return bilans

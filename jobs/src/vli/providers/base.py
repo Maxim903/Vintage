@@ -30,8 +30,14 @@ class PaidRequest:
     tenant_id: str | None = None
 
     def key(self) -> str:
-        raw = canonical_json([self.provider, self.operation, self.payload])
-        return hashlib.sha256(raw.encode()).hexdigest()
+        """Hash de la requête. Une requête portant sur les données d'un client inclut son
+        ``tenant_id`` : le cache n'est jamais partagé entre clients (aucune réutilisation
+        croisée), et chaque client paie et voit journalisé son propre appel. Les requêtes sur
+        le corpus partagé (sans tenant) gardent une clé commune."""
+        parties: list[Any] = [self.provider, self.operation, self.payload]
+        if self.tenant_id:
+            parties.append({"tenant_id": self.tenant_id})
+        return hashlib.sha256(canonical_json(parties).encode()).hexdigest()
 
 
 @dataclass(frozen=True)

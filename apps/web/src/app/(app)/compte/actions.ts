@@ -3,12 +3,14 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { UUID } from "@/lib/facturation";
+import type Stripe from "stripe";
+import { abonnementsDuSiteAResilier, UUID } from "@/lib/facturation";
 import { validerSite } from "@/lib/sites";
 import { modeDemo } from "@/lib/server/demo";
 import { envServeur, exiger } from "@/lib/server/env";
 import { stripe } from "@/lib/server/stripe";
 import { supabaseServeur } from "@/lib/server/supabase";
+import { revocationGoogleSansImpact } from "@/lib/server/connexions-gsc";
 import { supabaseService } from "@/lib/server/supabase-service";
 import { tenantCourant } from "@/lib/server/tenant";
 
@@ -46,12 +48,53 @@ export async function ajouterSite(_: EtatFormulaire, form: FormData): Promise<Et
 
 export async function supprimerSite(form: FormData): Promise<void> {
   const ctx = await contexte();
+  // Même règle que l'écran : la suppression (qui résilie l'abonnement) revient au propriétaire.
+  if (ctx.role !== "proprietaire") throw new Error("Réservé au propriétaire du compte");
   const siteId = z.string().regex(UUID).parse(form.get("site_id"));
   if (modeDemo()) return;
   const sb = await supabaseServeur();
+  // Le site doit appartenir au tenant (lecture soumise à la RLS).
+  const { data: site } = await sb
+    .from("sites")
+    .select("id")
+    .eq("id", siteId)
+    .eq("tenant_id", ctx.tenantId)
+    .maybeSingle();
+  if (!site) return;
+  // Résiliation des abonnements du site AVANT la suppression : en cas d'échec chez Stripe,
+  // le site est conservé (jamais de facturation pour un site supprimé).
+  await resilierAbonnementsDuSite(ctx.tenantId, site.id);
   // La RLS garantit que seul un site du tenant peut être supprimé.
-  await sb.from("sites").delete().eq("id", siteId).eq("tenant_id", ctx.tenantId);
+  const { error } = await sb.from("sites").delete().eq("id", site.id).eq("tenant_id", ctx.tenantId);
+  if (error) throw new Error("Suppression du site impossible");
   revalidatePath("/compte");
+}
+
+async function resilierAbonnementsDuSite(tenantId: string, siteId: string): Promise<void> {
+  const service = supabaseService();
+  const [{ data: client, error: e1 }, { data: enBase, error: e2 }] = await Promise.all([
+    service.from("clients_stripe").select("stripe_customer_id").eq("tenant_id", tenantId).maybeSingle(),
+    service.from("abonnements").select("stripe_subscription_id").eq("tenant_id", tenantId).eq("site_id", siteId),
+  ]);
+  // En cas de doute, le site est conservé : aucune suppression sur une lecture en échec.
+  if (e1 || e2) throw new Error("Lecture de la facturation impossible");
+  // Client pas encore lié (jamais abonné, ou Checkout dont le webhook n'est pas arrivé) :
+  // rien à résilier ici ; un abonnement qui arriverait ensuite pour ce site supprimé est
+  // résilié à la réception du webhook (voir traiterEvenement).
+  if (!client?.stripe_customer_id) return;
+  const chezStripe: Stripe.Subscription[] = [];
+  for await (const a of stripe().subscriptions.list({ customer: client.stripe_customer_id, status: "all" })) {
+    chezStripe.push(a);
+  }
+  const ids = abonnementsDuSiteAResilier(
+    chezStripe,
+    siteId,
+    (enBase ?? []).map((a) => a.stripe_subscription_id as string),
+  );
+  for (const id of ids) {
+    // L'état local est mis à jour par le webhook customer.subscription.deleted.
+    await stripe().subscriptions.cancel(id, undefined, { idempotencyKey: `resiliation-site:${id}` });
+  }
 }
 
 /** Abonnement d'un site : session Stripe Checkout créée côté serveur. */
@@ -146,27 +189,45 @@ export async function revoquerSearchConsole(form: FormData): Promise<void> {
   if (ctx.role !== "proprietaire") throw new Error("Réservé au propriétaire du compte");
   const id = z.string().regex(UUID).parse(form.get("connexion_id"));
   if (modeDemo()) redirect("/compte?gsc=revoque");
-  const { lireJeton, supprimerJeton } = await import("@/lib/server/coffre-jetons");
+  const { lireJeton, secretIntrouvable, supprimerJeton } = await import("@/lib/server/coffre-jetons");
   const { revoquerChezGoogle } = await import("@/lib/server/google-oauth");
   const service = supabaseService();
   const { data: c } = await service
     .from("connexions_search_console")
-    .select("id, secret_ref, revoque_le")
+    .select("id, secret_ref, revoque_le, compte_google")
     .eq("id", id)
     .eq("tenant_id", ctx.tenantId) // jamais la connexion d'un autre client
     .maybeSingle();
   if (!c || c.revoque_le) redirect("/compte");
-  try {
-    await revoquerChezGoogle(await lireJeton(c.secret_ref, c.id));
-  } finally {
-    // Même si Google ne répond pas, le jeton est détruit de notre côté.
-    await supprimerJeton(c.secret_ref).catch(() => undefined);
-    await service
-      .from("connexions_search_console")
-      .update({ revoque_le: new Date().toISOString(), secret_ref: "revoque" })
-      .eq("id", c.id)
-      .eq("tenant_id", ctx.tenantId);
+  // Le secret n'est détruit qu'une fois la révocation obtenue chez Google : détruit avant,
+  // il ne permettrait plus jamais de révoquer un jeton resté valide. En cas d'échec, la
+  // connexion reste intacte et l'utilisateur peut réessayer.
+  // Révoquer chez Google couperait toutes les connexions du même compte Google (y compris
+  // celles d'autres sites) : dans ce cas, seul notre secret est détruit.
+  const chezGoogle = await revocationGoogleSansImpact(
+    service,
+    (c.compte_google as string | null) ?? null,
+    c.id,
+  );
+  let revoque = true;
+  if (chezGoogle) {
+    try {
+      await revoquerChezGoogle(await lireJeton(c.secret_ref, c.id));
+    } catch (e) {
+      // Secret déjà supprimé : plus aucun jeton à révoquer de notre côté.
+      revoque = secretIntrouvable(e);
+    }
   }
+  if (!revoque) redirect("/compte?gsc=echec_revocation");
+  await supprimerJeton(c.secret_ref).catch((e) => {
+    if (!secretIntrouvable(e)) throw e;
+  });
+  const { error } = await service
+    .from("connexions_search_console")
+    .update({ revoque_le: new Date().toISOString(), secret_ref: "revoque" })
+    .eq("id", c.id)
+    .eq("tenant_id", ctx.tenantId);
+  if (error) throw new Error("Enregistrement de la révocation impossible");
   revalidatePath("/compte");
-  redirect("/compte?gsc=revoque");
+  redirect(chezGoogle ? "/compte?gsc=revoque" : "/compte?gsc=revoque_partage");
 }

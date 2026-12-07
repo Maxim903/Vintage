@@ -2,6 +2,7 @@ import "server-only";
 import { createClient } from "@supabase/supabase-js";
 import type { DepotFacturation } from "../facturation";
 import { envServeur, exiger } from "./env";
+import { stripe } from "./stripe";
 
 /**
  * Client Supabase « service » : contourne la RLS. Réservé aux traitements serveur qui ne
@@ -42,5 +43,15 @@ export function depotFacturation(): DepotFacturation {
           p_evenement_cree: p.evenementCree,
         }),
       ) as boolean,
+    siteExiste: async (site) => {
+      const { data, error } = await sb.from("sites").select("id").eq("id", site).maybeSingle();
+      if (error) throw new Error(error.message);
+      return data !== null;
+    },
+    resilierChezStripe: async (subscription) => {
+      await stripe().subscriptions.cancel(subscription, undefined, {
+        idempotencyKey: `resiliation-site:${subscription}`,
+      });
+    },
   };
 }

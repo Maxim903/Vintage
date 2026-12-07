@@ -210,7 +210,9 @@ def test_sans_trafic_priorite_par_score_et_a_verifier(tmp_path, monkeypatch):
     assert par_url["https://a.fr/essai"]["a_verifier"] is False
 
 
-def test_page_deja_alignee_sur_la_nouvelle_version_non_alertee(tmp_path, monkeypatch):
+def test_page_recrawlee_apres_le_changement_reste_alertee(tmp_path, monkeypatch):
+    """Le recrawl rattache la page à la version courante quel que soit son texte : ce
+    rattachement ne prouve pas que la page a été mise à jour, l'alerte est maintenue."""
     wh = _tranche_verticale(tmp_path, monkeypatch)
     (c,) = [c for c in wh.select("marts.changement_article") if c["type"] == "MODIFICATION"]
     for lien in TenantScope(wh, A).select(
@@ -220,7 +222,10 @@ def test_page_deja_alignee_sur_la_nouvelle_version_non_alertee(tmp_path, monkeyp
             "client.client_page_notion", [{**lien, "article_version_id": c["version_apres_id"]}]
         )
     bilan = generer_alertes(wh, A, [c], maintenant=MAINTENANT)
-    assert [a["page_url"] for a in bilan.nouvelles] == ["https://a.fr/cdd"]
+    assert sorted(a["page_url"] for a in bilan.nouvelles) == [
+        "https://a.fr/cdd",
+        "https://a.fr/essai",
+    ]
 
 
 def test_retard_de_detection_signale(tmp_path, monkeypatch, capsys):

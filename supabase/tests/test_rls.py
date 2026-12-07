@@ -203,3 +203,32 @@ def test_destinataires_reserves_au_role_service(db, ab):
     db.execute("set local role service_role")
     rows = db.execute("select tenant_id::text from public.destinataires_alertes()").fetchall()
     assert sorted(r[0] for r in rows) == sorted([a.id, ab[1].id])
+
+
+def test_statut_du_tenant_non_modifiable_par_l_utilisateur(db, ab):
+    a, _ = ab
+    db.execute("reset role")
+    db.execute("update tenants set statut = 'resilie', resilie_le = now() where id = %s", (a.id,))
+    en_tant_que(db, a.user)
+    # Le nom reste modifiable par le propriétaire…
+    assert db.execute("update tenants set nom = 'Alpha SA' where id = %s", (a.id,)).rowcount == 1
+    # … mais ni le statut ni la date de résiliation (sinon : réactivation sans payer).
+    for colonne, valeur in (("statut", "actif"), ("resilie_le", None)):
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            with db.transaction():
+                db.execute(
+                    f"update tenants set {colonne} = %s where id = %s",  # noqa: S608
+                    (valeur, a.id),
+                )
+
+
+def test_adresse_d_un_site_non_modifiable(db, ab):
+    a, _ = ab
+    en_tant_que(db, a.user)
+    for colonne in ("url_racine", "sitemap_url"):
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            with db.transaction():
+                db.execute(
+                    f"update sites set {colonne} = 'https://tiers.fr' where id = %s",  # noqa: S608
+                    (a.site,),
+                )

@@ -1,6 +1,7 @@
 import Stripe from "stripe";
 import { describe, expect, it } from "vitest";
 import {
+  abonnementsDuSiteAResilier,
   mapperAbonnement,
   traiterEvenement,
   type AbonnementStripe,
@@ -42,6 +43,14 @@ class DepotMemoire implements DepotFacturation {
   async lierClient(t: string, c: string) {
     this.clients.set(t, c);
   }
+  sitesSupprimes = new Set<string>();
+  resilies: string[] = [];
+  async siteExiste(site: string) {
+    return !this.sitesSupprimes.has(site);
+  }
+  async resilierChezStripe(id: string) {
+    this.resilies.push(id);
+  }
   async appliquerAbonnement(p: ParamsAbonnement) {
     if (this.echouer) throw new Error("base indisponible");
     const avant = this.abonnements.get(p.subscription);
@@ -82,6 +91,23 @@ describe("webhooks Stripe", () => {
     expect(d.traites.has("evt_3")).toBe(false);
     d.echouer = false;
     expect((await traiterEvenement(e, d)).statut).toBe("traite");
+  });
+
+  it("abonnement arrivé après la suppression de son site : résilié chez Stripe", async () => {
+    const d = new DepotMemoire();
+    d.sitesSupprimes.add(S);
+    const r = await traiterEvenement(evt("evt_9", "customer.subscription.created", 100, abo("active")), d);
+    expect(r.statut).toBe("traite");
+    expect(d.resilies).toEqual(["sub_1"]);
+    // La résiliation elle-même (statut canceled) n'en déclenche pas une autre.
+    await traiterEvenement(evt("evt_10", "customer.subscription.deleted", 200, abo("canceled")), d);
+    expect(d.resilies).toEqual(["sub_1"]);
+  });
+
+  it("abonnement d'un site existant : jamais résilié", async () => {
+    const d = new DepotMemoire();
+    await traiterEvenement(evt("evt_11", "customer.subscription.created", 100, abo("active")), d);
+    expect(d.resilies).toEqual([]);
   });
 
   it("Checkout : lie le client Stripe au tenant des métadonnées serveur", async () => {
@@ -148,5 +174,35 @@ describe("validerSite", () => {
     ["pas une url", "x"],
   ])("refuse %s + %s", (racine, sitemap) => {
     expect(validerSite(racine, sitemap)).toHaveProperty("erreur");
+  });
+});
+
+describe("suppression d'un site : abonnements à résilier", () => {
+  const sub = (id: string, status: string, site?: string) => ({
+    id,
+    status,
+    metadata: (site ? { tenant_id: T, site_id: site } : {}) as Record<string, string>,
+  });
+  it("résilie les abonnements en cours du site, et seulement ceux-là", () => {
+    const autre = "44444444-4444-4444-8444-444444444444";
+    expect(
+      abonnementsDuSiteAResilier(
+        [
+          sub("sub_actif", "active", S),
+          sub("sub_retard", "past_due", S),
+          sub("sub_attente", "incomplete", S),
+          sub("sub_fini", "canceled", S),
+          sub("sub_expire", "incomplete_expired", S),
+          sub("sub_autre", "active", autre),
+        ],
+        S,
+        [],
+      ),
+    ).toEqual(["sub_actif", "sub_retard", "sub_attente"]);
+  });
+  it("retient aussi un abonnement rattaché au site en base mais sans métadonnée", () => {
+    expect(abonnementsDuSiteAResilier([sub("sub_ancien", "active")], S, ["sub_ancien"])).toEqual([
+      "sub_ancien",
+    ]);
   });
 });

@@ -127,16 +127,21 @@ class ClientGoogleSearchConsole:
         return lignes if isinstance(lignes, list) else []
 
 
-def revoquer_connexion(connexion: dict[str, str], cle_kms: str) -> None:
-    """Révoque le jeton chez Google puis supprime le secret (idempotent)."""
+def revoquer_connexion(
+    connexion: dict[str, str | None], cle_kms: str, chez_google: bool = True
+) -> None:
+    """Révoque le jeton chez Google (si ``chez_google``) puis supprime le secret (idempotent)."""
     from google.api_core.exceptions import NotFound
     from google.cloud import secretmanager
 
-    ref = connexion["secret_ref"]
+    ref = connexion.get("secret_ref") or ""
     if "/secrets/gsc-" not in ref:
         return
     try:
-        jeton = lire_jeton(ref, connexion["id"], cle_kms)
+        if not chez_google:
+            secretmanager.SecretManagerServiceClient().delete_secret(name=ref)
+            return
+        jeton = lire_jeton(ref, str(connexion["id"]), cle_kms)
         req = urllib.request.Request(  # noqa: S310 (URL fixe https)
             "https://oauth2.googleapis.com/revoke",
             data=urllib.parse.urlencode({"token": jeton}).encode(),
@@ -144,8 +149,11 @@ def revoquer_connexion(connexion: dict[str, str], cle_kms: str) -> None:
         )
         try:
             urllib.request.urlopen(req, timeout=30).close()  # noqa: S310
-        except urllib.error.HTTPError:
-            pass  # déjà révoqué côté Google
+        except urllib.error.HTTPError as e:
+            # 400 (invalid_token) : déjà révoqué ou expiré. Toute autre erreur est levée :
+            # le secret est conservé et la purge reprendra la révocation au passage suivant.
+            if e.code != 400:
+                raise
         secretmanager.SecretManagerServiceClient().delete_secret(name=ref)
     except NotFound:
         pass

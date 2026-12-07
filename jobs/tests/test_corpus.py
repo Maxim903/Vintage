@@ -107,6 +107,16 @@ def _increment() -> bytes:
     )
 
 
+@pytest.fixture(autouse=True)
+def date_du_jour_figee(monkeypatch):  # type: ignore[no-untyped-def]
+    """Le job date ses écritures et choisit la version en vigueur avec ``utcnow()`` : la date
+    est figée au lendemain de l'incrément d'exemple pour que les tests ne dépendent pas du
+    jour où ils tournent (la v2 de L1221-19 entre en vigueur le 1er janvier 2027)."""
+    from datetime import UTC, datetime
+
+    monkeypatch.setattr("vli.corpus.job.utcnow", lambda: datetime(2026, 11, 28, 4, 0, tzinfo=UTC))
+
+
 @pytest.fixture()
 def source() -> SourceFactice:
     s = SourceFactice()
@@ -408,3 +418,60 @@ def test_corrections_en_place():
         etat, [v("<p>Le 2e alinéa s'applique conformément à l'article L. 1221-1.</p>")]
     )
     assert c.num == "L1221-19" and "2e alinéa" in c.diff_unifie
+
+
+class EntrepotTypesBigQuery(InMemoryWarehouse):
+    """Comme BigQuery : les colonnes DATE sont relues sous forme d'objets ``date``."""
+
+    COLONNES_DATE = ("date_publication", "date_debut", "date_fin", "date_effet")
+
+    def select(self, table, where=None, *, tenant_id=None):  # type: ignore[no-untyped-def]
+        lignes = super().select(table, where, tenant_id=tenant_id)
+        for r in lignes:
+            for c in self.COLONNES_DATE:
+                if isinstance(r.get(c), str):
+                    r[c] = date.fromisoformat(r[c])
+        return lignes
+
+
+def test_dates_relues_comme_bigquery(tmp_path: Path, source: SourceFactice):
+    wh, st = EntrepotTypesBigQuery(), StockageLocal(tmp_path)
+    bilans = corpus_quotidien(wh, st, source)
+    assert len(bilans) == 2 and bilans[1].changements  # l'état relu sert à la détection
+    # Exécution suivante : la dernière date traitée est relue sans erreur.
+    assert corpus_quotidien(wh, st, source) == []
+
+
+def test_reforme_differee_devient_courante_a_sa_date_d_effet(tmp_path: Path, source: SourceFactice):
+    from vli.corpus.job import actualiser_versions_courantes
+
+    wh, st = InMemoryWarehouse(), StockageLocal(tmp_path)
+    corpus_quotidien(wh, st, source)
+    assert actualiser_versions_courantes(wh, "2026-12-31T23:00:00+00:00") == 0  # pas encore
+    # Le 1er janvier, sans nouvelle livraison de la DILA, la v2 devient la version courante.
+    assert actualiser_versions_courantes(wh, "2027-01-01T04:00:00+00:00") == 1
+    dim = {r["article_id"]: r for r in wh.select("marts.dim_article")}
+    assert dim[A1V1]["version_courante_id"] == A1V2
+    assert actualiser_versions_courantes(wh, "2027-01-02T04:00:00+00:00") == 0  # idempotent
+
+
+def test_correction_en_place_signalee_par_le_job(tmp_path: Path, source: SourceFactice):
+    wh, st = InMemoryWarehouse(), StockageLocal(tmp_path)
+    corpus_quotidien(wh, st, source)
+    corrige = archive(
+        {
+            chemin_article(A2V1): article_xml(
+                A2V1,
+                "L1221-20",
+                "ABROGE",
+                "2008-06-27",
+                "2026-11-27",
+                "<p>Texte A2 corrigé.</p>",
+                [(A2V1, "ABROGE", "2008-06-27", "2026-11-27")],
+            )
+        }
+    )
+    source.ajouter("LEGI_20261128-213000.tar.gz", date(2026, 11, 28), corrige)
+    (bilan,) = corpus_quotidien(wh, st, source)
+    assert [c.version_id for c in bilan.corrections] == [A2V1]
+    assert bilan.changements == []

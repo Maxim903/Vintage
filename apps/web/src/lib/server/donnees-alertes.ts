@@ -2,6 +2,7 @@ import "server-only";
 import {
   aplatir,
   fusionner,
+  lots,
   type AlerteBrute,
   type AlerteVue,
   type Changement,
@@ -27,6 +28,8 @@ const COLONNES = [
   "valeurs_perimees",
 ] as const;
 
+const TAILLE_LOT_STATUTS = 200; // identifiants de 32 caractères : URL de requête bornée
+
 /** Alertes du tenant courant : données BigQuery (filtrées par tenant) + statuts Supabase (RLS). */
 export async function chargerAlertes(
   tenantId: string,
@@ -43,12 +46,20 @@ export async function chargerAlertes(
     })
   ).map((r) => aplatir<AlerteBrute>(r));
 
+  // Statuts des seules alertes affichées, par lots : une lecture globale serait tronquée
+  // par le plafond de lignes de Supabase (1 000 par défaut), et les statuts au-delà
+  // s'afficheraient à tort « À traiter ».
   const sb = await supabaseServeur();
-  const { data: statuts } = await sb
-    .from("alertes_statut")
-    .select("alerte_id, statut")
-    .eq("tenant_id", tenantId);
-  const parAlerte = new Map((statuts ?? []).map((s) => [s.alerte_id as string, s.statut as Statut]));
+  const parAlerte = new Map<string, Statut>();
+  for (const lot of lots(brutes.map((a) => a.alerte_id), TAILLE_LOT_STATUTS)) {
+    const { data: statuts, error } = await sb
+      .from("alertes_statut")
+      .select("alerte_id, statut")
+      .eq("tenant_id", tenantId)
+      .in("alerte_id", lot);
+    if (error) throw new Error("Lecture des statuts d'alerte impossible");
+    for (const s of statuts ?? []) parAlerte.set(s.alerte_id as string, s.statut as Statut);
+  }
 
   const changements = (
     await lireMarts(
