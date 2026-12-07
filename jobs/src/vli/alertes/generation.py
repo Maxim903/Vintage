@@ -4,8 +4,9 @@ Une alerte relie un changement d'article à une page d'un client qui traite la v
 antérieure de cet article. Règles :
 - seuls les rattachements du contenu courant de la page comptent (même empreinte) ;
 - les CREATION n'ont pas de version antérieure : aucune page ne peut être devenue inexacte ;
-- une page déjà rattachée à la nouvelle version (recrawlée après le changement) n'est pas
-  alertée ;
+- une page recrawlée après le changement reste alertée : son rattachement à la nouvelle
+  version est automatique (citation résolue vers la version courante) et ne dit rien de
+  son contenu ; c'est au client de la marquer « Traitée » ;
 - priorité = rang par clics sur 90 jours (Search Console), à défaut par score ;
 - ``a_verifier`` si le meilleur score de rattachement est sous le seuil de confiance ;
 - l'alerte n'est créée qu'après l'écriture du changement et du rattachement (§11.1) :
@@ -92,10 +93,6 @@ def generer_alertes(
             if lien["article_id"] == c["article_id"]:
                 par_page.setdefault(lien["page_url"], []).append(lien)
         for url, ls in par_page.items():
-            if c.get("version_apres_id") and any(
-                lien["article_version_id"] == c["version_apres_id"] for lien in ls
-            ):
-                continue  # page déjà alignée sur la nouvelle version
             aid = alerte_id(tenant_id, c["changement_id"], url)
             if aid in existantes:
                 bilan.existantes += 1
