@@ -33,11 +33,17 @@ export async function listerProprietes(accessToken: string) {
   return data.siteEntry ?? [];
 }
 
-/** Révocation côté Google : le jeton devient inutilisable immédiatement. */
+/**
+ * Révocation côté Google : le jeton devient inutilisable immédiatement.
+ * Google répond 400 (invalid_token) pour un jeton déjà révoqué ou expiré : le résultat
+ * recherché est atteint. Toute autre erreur est levée, pour ne pas croire révoqué un
+ * jeton toujours valide.
+ */
 export async function revoquerChezGoogle(jeton: string): Promise<void> {
-  await fetch("https://oauth2.googleapis.com/revoke", {
+  const r = await fetch("https://oauth2.googleapis.com/revoke", {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({ token: jeton }),
   });
+  if (!r.ok && r.status !== 400) throw new Error(`Révocation Google refusée (HTTP ${r.status})`);
 }

@@ -144,8 +144,11 @@ def revoquer_connexion(connexion: dict[str, str], cle_kms: str) -> None:
         )
         try:
             urllib.request.urlopen(req, timeout=30).close()  # noqa: S310
-        except urllib.error.HTTPError:
-            pass  # déjà révoqué côté Google
+        except urllib.error.HTTPError as e:
+            # 400 (invalid_token) : déjà révoqué ou expiré. Toute autre erreur est levée :
+            # le secret est conservé et la purge reprendra la révocation au passage suivant.
+            if e.code != 400:
+                raise
         secretmanager.SecretManagerServiceClient().delete_secret(name=ref)
     except NotFound:
         pass

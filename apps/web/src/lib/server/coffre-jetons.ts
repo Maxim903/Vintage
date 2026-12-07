@@ -47,6 +47,11 @@ export async function lireJeton(reference: string, connexionId: string): Promise
   return Buffer.from(clair.plaintext as Uint8Array).toString("utf8");
 }
 
+/** Secret absent de Secret Manager (déjà supprimé) : code gRPC NOT_FOUND. */
+export function secretIntrouvable(e: unknown): boolean {
+  return typeof e === "object" && e !== null && (e as { code?: unknown }).code === 5;
+}
+
 export async function supprimerJeton(reference: string): Promise<void> {
   if (!reference.includes("/secrets/gsc-")) throw new Error("Référence de secret inattendue");
   await secrets().deleteSecret({ name: reference });

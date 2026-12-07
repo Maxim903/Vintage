@@ -62,7 +62,9 @@ export async function GET(request: NextRequest) {
     return fin("propriete");
   }
 
-  // Remplace une éventuelle connexion précédente du site (jeton révoqué et supprimé).
+  // Remplace une éventuelle connexion précédente du site : son secret est supprimé. L'ancien
+  // jeton n'est PAS révoqué chez Google : la révocation porte sur toute l'autorisation du
+  // compte Google, elle invaliderait aussi le jeton qui vient d'être obtenu.
   const { data: ancienne } = await service
     .from("connexions_search_console")
     .select("id, secret_ref, revoque_le")
@@ -76,7 +78,12 @@ export async function GET(request: NextRequest) {
   }
 
   const id = randomUUID();
-  const reference = await deposerJeton(id, jetons.refresh_token);
+  const reference = await deposerJeton(id, jetons.refresh_token).catch(() => null);
+  if (!reference) {
+    // Jeton non conservé : il est révoqué plutôt que laissé valide chez Google.
+    await revoquerChezGoogle(jetons.refresh_token).catch(() => undefined);
+    return fin("echec");
+  }
   const { error } = await service.from("connexions_search_console").insert({
     id,
     tenant_id: demande.tenantId,
