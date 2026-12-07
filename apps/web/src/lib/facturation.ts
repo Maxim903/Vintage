@@ -125,3 +125,22 @@ export async function traiterEvenement(
   await depot.marquerTraite(evt.id);
   return resultat;
 }
+
+/** Statuts Stripe d'un abonnement terminé : rien à résilier. */
+const TERMINES = new Set(["canceled", "incomplete_expired"]);
+
+/**
+ * Abonnements Stripe à résilier lorsqu'un site est supprimé : ceux qui portent ce site dans
+ * leurs métadonnées (posées au Checkout) ou que la base rattache à ce site, sauf ceux déjà
+ * terminés. Sans cette résiliation, le client resterait facturé pour un site supprimé.
+ */
+export function abonnementsDuSiteAResilier(
+  chezStripe: readonly { id: string; status: string; metadata?: Record<string, string> | null }[],
+  siteId: string,
+  connusEnBase: readonly string[],
+): string[] {
+  const enBase = new Set(connusEnBase);
+  return chezStripe
+    .filter((a) => !TERMINES.has(a.status) && (a.metadata?.site_id === siteId || enBase.has(a.id)))
+    .map((a) => a.id);
+}

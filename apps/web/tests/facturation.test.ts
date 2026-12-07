@@ -1,6 +1,7 @@
 import Stripe from "stripe";
 import { describe, expect, it } from "vitest";
 import {
+  abonnementsDuSiteAResilier,
   mapperAbonnement,
   traiterEvenement,
   type AbonnementStripe,
@@ -148,5 +149,35 @@ describe("validerSite", () => {
     ["pas une url", "x"],
   ])("refuse %s + %s", (racine, sitemap) => {
     expect(validerSite(racine, sitemap)).toHaveProperty("erreur");
+  });
+});
+
+describe("suppression d'un site : abonnements à résilier", () => {
+  const sub = (id: string, status: string, site?: string) => ({
+    id,
+    status,
+    metadata: (site ? { tenant_id: T, site_id: site } : {}) as Record<string, string>,
+  });
+  it("résilie les abonnements en cours du site, et seulement ceux-là", () => {
+    const autre = "44444444-4444-4444-8444-444444444444";
+    expect(
+      abonnementsDuSiteAResilier(
+        [
+          sub("sub_actif", "active", S),
+          sub("sub_retard", "past_due", S),
+          sub("sub_attente", "incomplete", S),
+          sub("sub_fini", "canceled", S),
+          sub("sub_expire", "incomplete_expired", S),
+          sub("sub_autre", "active", autre),
+        ],
+        S,
+        [],
+      ),
+    ).toEqual(["sub_actif", "sub_retard", "sub_attente"]);
+  });
+  it("retient aussi un abonnement rattaché au site en base mais sans métadonnée", () => {
+    expect(abonnementsDuSiteAResilier([sub("sub_ancien", "active")], S, ["sub_ancien"])).toEqual([
+      "sub_ancien",
+    ]);
   });
 });
